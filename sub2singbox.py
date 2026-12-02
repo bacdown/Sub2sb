@@ -79,7 +79,11 @@ try:
 
     BUILTIN_TEMPLATES = tuple(
         (str(index + 1), info["label"], info["file"])
-        for index, info in enumerate(_REGISTRY_TEMPLATES.values())
+        for index, info in enumerate(
+            info
+            for info in _REGISTRY_TEMPLATES.values()
+            if info.get("format", "singbox") == "singbox"
+        )
     )
 except ImportError:  # 单文件独立使用 sub2singbox.py 时的兜底
     BUILTIN_TEMPLATES = (
@@ -1961,6 +1965,69 @@ def prompt_interactive_args():
     return argparse.Namespace(subscription=sources, output=output_path, config=config_path)
 
 
+def _run_mihomo_cli(args):
+    """--format mihomo：把订阅转换为 mihomo YAML（内联模板形态）。"""
+    from sub2mihomo import convert_contents_to_mihomo_text, load_default_template
+
+    try:
+        if args.config:
+            config_path = args.config
+            if not os.path.isfile(config_path):
+                raise FileNotFoundError(config_path)
+            if not config_path.endswith((".yaml", ".yml")):
+                print(
+                    "mihomo 格式需要 YAML 模板（.yaml/.yml）；"
+                    "不带 -c 时使用内置 templates/mihomo.yaml",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+            with open(config_path, "r", encoding="utf-8") as file:
+                template = yaml.safe_load(file)
+            if not isinstance(template, dict):
+                raise ValueError("mihomo 模板 YAML 根节点必须是对象")
+        else:
+            template = load_default_template()
+
+        if "proxy-providers" in template:
+            # providers 形态的 provider 地址必须指向部署端按来源端点，
+            # CLI 没有方案 ID 可供寻址，明确拒绝而不是写源订阅地址
+            print(
+                "mihomo-sub（proxy-providers）模板依赖部署端的按来源端点"
+                " /s/{id}/provider/{n}，CLI 无法生成；"
+                "请部署后保存为方案使用，或改用内联版 mihomo 模板",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+        contents = [read_input(source) for source in args.subscription]
+        text, node_count, _notes = convert_contents_to_mihomo_text(
+            contents, template
+        )
+        if not node_count:
+            print("没有解析到节点。", file=sys.stderr)
+            sys.exit(1)
+
+        output_path = args.output
+        if output_path is None:
+            output_directory = os.getcwd()
+            for source in args.subscription:
+                if not source.startswith(("http://", "https://")):
+                    output_directory = os.path.dirname(os.path.abspath(source))
+                    break
+            output_path = os.path.join(output_directory, "mihomo.yaml")
+
+        with open(output_path, "w", encoding="utf-8") as file:
+            file.write(text)
+        print(f"转换完成：{node_count} 个节点")
+        print(f"输出文件：{output_path}")
+    except FileNotFoundError as exc:
+        print(f"找不到文件：{exc.filename or exc}", file=sys.stderr)
+        sys.exit(1)
+    except Exception as exc:
+        print(f"转换失败：{exc}", file=sys.stderr)
+        sys.exit(1)
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="将 Clash YAML 或常见代理订阅转换为 sing-box 配置"
@@ -1991,7 +2058,20 @@ def main():
         help="使用交互式菜单输入订阅、模板和输出路径"
     )
 
+    parser.add_argument(
+        "--format",
+        choices=("singbox", "mihomo"),
+        default="singbox",
+        help="输出格式：singbox（默认）或 mihomo YAML；mihomo 时 -c 可省略（用内置 mihomo 模板）或指向 YAML 模板",
+    )
+
     args = parser.parse_args()
+    output_format = getattr(args, "format", "singbox")
+    if output_format == "mihomo":
+        if args.interactive or not args.subscription:
+            parser.error("mihomo 格式请直接提供订阅参数（非交互模式）")
+        _run_mihomo_cli(args)
+        return
     if args.interactive or not args.subscription:
         if not sys.stdin.isatty():
             parser.error("交互菜单需要终端；请提供订阅参数，或在终端中运行 -i")

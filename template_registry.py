@@ -5,12 +5,15 @@
 新增或更名模板时只需修改这里，并增删 templates/ 下的模板文件。
 """
 
-# 模板 ID -> 模板文件与显示名。顺序即 CLI 交互菜单顺序。
+# 模板 ID -> 模板文件、显示名与输出格式。顺序即 CLI 交互菜单顺序。
+# format: "singbox" 为 sing-box JSON 模板；"mihomo" 为 mihomo YAML 模板。
 TEMPLATES = {
-    "phone": {"file": "config_phone.json", "label": "手机配置"},
-    "linux": {"file": "config_linux.json", "label": "Linux 配置"},
-    "windows": {"file": "config_windows.json", "label": "Windows 配置"},
-    "momo": {"file": "momo.json", "label": "Momo 配置"},
+    "phone": {"file": "config_phone.json", "label": "手机配置", "format": "singbox"},
+    "linux": {"file": "config_linux.json", "label": "Linux 配置", "format": "singbox"},
+    "windows": {"file": "config_windows.json", "label": "Windows 配置", "format": "singbox"},
+    "momo": {"file": "momo.json", "label": "Momo 配置", "format": "singbox"},
+    "mihomo": {"file": "mihomo.yaml", "label": "Mihomo 配置", "format": "mihomo"},
+    "mihomo-sub": {"file": "mihomo_sub.yaml", "label": "Mihomo 多订阅配置", "format": "mihomo"},
 }
 
 DEFAULT_TEMPLATE_ID = "phone"
@@ -28,6 +31,13 @@ ALIASES = {
     "config_windows.json": "windows",
     "momo": "momo",
     "momo.json": "momo",
+    "mihomo": "mihomo",
+    "mihomo.yaml": "mihomo",
+    "mihomo.yml": "mihomo",
+    "mihomo-sub": "mihomo-sub",
+    "mihomo_sub": "mihomo-sub",
+    "mihomo_sub.yaml": "mihomo-sub",
+    "mihomo-sub.yaml": "mihomo-sub",
     # 已弃用别名：OpenWrt 模板已更名为 Linux。保留旧名解析，兼容已保存的
     # 订阅方案与在用的 /sub?template=openwrt 直链，不要直接删除。
     "openwrt": "linux",
@@ -71,3 +81,16 @@ def alias_file_map():
 def short_aliases():
     """模板 ID -> 模板文件，供信息接口展示。"""
     return {template_id: info["file"] for template_id, info in TEMPLATES.items()}
+
+
+def template_format(name):
+    """将模板名、别名或文件名解析为输出格式（"singbox" / "mihomo"）。"""
+    return TEMPLATES[resolve_template_id(name)].get("format", "singbox")
+
+
+def template_formats():
+    """全部模板 ID -> 输出格式，供信息接口展示。"""
+    return {
+        template_id: info.get("format", "singbox")
+        for template_id, info in TEMPLATES.items()
+    }

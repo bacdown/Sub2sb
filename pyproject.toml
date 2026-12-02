@@ -16,10 +16,12 @@ dependencies = [
 py-modules = [
     "converter",
     "sub2singbox",
+    "sub2mihomo",
     "remote_subscription",
     "subscription_utils",
     "subscription_lab",
     "template_options",
+    "template_registry",
 ]
 
 [dependency-groups]

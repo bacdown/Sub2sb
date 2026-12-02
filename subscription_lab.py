@@ -26,6 +26,12 @@ def _now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def generate_profile_id():
+    """新方案的链接令牌：24 个 URL-safe 字符（旧记录的 16 字符令牌
+    继续可用，读取侧不区分长度）。"""
+    return secrets.token_urlsafe(18)
+
+
 def validate_profile(payload):
     if not isinstance(payload, dict):
         raise ValueError("订阅配置必须是 JSON 对象")
@@ -77,13 +83,16 @@ def validate_profile(payload):
 
     template = payload.get("template", "phone")
     if not isinstance(template, str):
-        raise ValueError("template 必须是 phone、linux、windows 或 momo")
+        raise ValueError("template 必须是 phone、linux、windows、momo、mihomo 或 mihomo-sub")
     try:
-        resolve_template_id(template)
+        resolved_template_id = resolve_template_id(template)
     except ValueError:
         raise ValueError(
-            "template 必须是 phone、linux、windows 或 momo"
+            "template 必须是 phone、linux、windows、momo、mihomo 或 mihomo-sub"
         ) from None
+    if resolved_template_id == "mihomo-sub" and contents is not None:
+        # mihomo-sub 是 proxy-providers 形态，只能用订阅链接作为来源
+        raise ValueError("mihomo-sub 模板只能使用订阅链接（urls）作为来源")
     if payload.get("template_json") is not None:
         custom_template = payload["template_json"]
         if (
@@ -144,7 +153,7 @@ class SQLiteSubscriptionStore:
     def create(self, record):
         timestamp = _now()
         for _ in range(5):
-            profile_id = secrets.token_urlsafe(12)
+            profile_id = generate_profile_id()
             stored = {**record, "created_at": timestamp, "updated_at": timestamp}
             try:
                 with self._connect() as connection:
@@ -153,6 +162,37 @@ class SQLiteSubscriptionStore:
                         (profile_id, json.dumps(stored, ensure_ascii=False)),
                     )
                 return dict(id=profile_id, **stored)
+            except sqlite3.IntegrityError:
+                continue
+        raise RuntimeError("无法生成唯一的短链接 ID")
+
+    def reset_token(self, profile_id):
+        """把方案记录迁移到新令牌下，旧令牌随即失效；不存在返回 None。"""
+        existing = self.get(profile_id)
+        if existing is None:
+            return None
+        record = {
+            key: value
+            for key, value in existing.items()
+            if key not in ("id", "created_at", "updated_at")
+        }
+        stored = {
+            **record,
+            "created_at": existing["created_at"],
+            "updated_at": _now(),
+        }
+        for _ in range(5):
+            new_id = generate_profile_id()
+            try:
+                with self._connect() as connection:
+                    connection.execute(
+                        "INSERT INTO profiles (id, record) VALUES (?, ?)",
+                        (new_id, json.dumps(stored, ensure_ascii=False)),
+                    )
+                    connection.execute(
+                        "DELETE FROM profiles WHERE id = ?", (profile_id,)
+                    )
+                return dict(id=new_id, **stored)
             except sqlite3.IntegrityError:
                 continue
         raise RuntimeError("无法生成唯一的短链接 ID")
@@ -221,7 +261,7 @@ class UpstashSubscriptionStore:
     def create(self, record):
         timestamp = _now()
         for _ in range(5):
-            profile_id = secrets.token_urlsafe(12)
+            profile_id = generate_profile_id()
             stored = {**record, "created_at": timestamp, "updated_at": timestamp}
             if self._command(
                 "SET",
@@ -231,6 +271,35 @@ class UpstashSubscriptionStore:
             ):
                 self._command("SADD", PROFILE_INDEX, profile_id)
                 return dict(id=profile_id, **stored)
+        raise RuntimeError("无法生成唯一的短链接 ID")
+
+    def reset_token(self, profile_id):
+        """把方案记录迁移到新令牌下，旧令牌随即失效；不存在返回 None。"""
+        existing = self.get(profile_id)
+        if existing is None:
+            return None
+        record = {
+            key: value
+            for key, value in existing.items()
+            if key not in ("id", "created_at", "updated_at")
+        }
+        stored = {
+            **record,
+            "created_at": existing["created_at"],
+            "updated_at": _now(),
+        }
+        for _ in range(5):
+            new_id = generate_profile_id()
+            if self._command(
+                "SET",
+                PROFILE_PREFIX + new_id,
+                json.dumps(stored, ensure_ascii=False),
+                "NX",
+            ):
+                self._command("SADD", PROFILE_INDEX, new_id)
+                self._command("DEL", PROFILE_PREFIX + profile_id)
+                self._command("SREM", PROFILE_INDEX, profile_id)
+                return dict(id=new_id, **stored)
         raise RuntimeError("无法生成唯一的短链接 ID")
 
     def update(self, profile_id, record):

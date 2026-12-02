@@ -13,14 +13,19 @@ Cloudflare Workers 入口：在线将订阅转换为 sing-box JSON。
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import logging
 import re
 import secrets
 import sys
+import time
 from pathlib import Path
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, urljoin, urlparse
+
+import yaml
 
 from workers import Response, WorkerEntrypoint, fetch
 
@@ -36,6 +41,13 @@ if str(ROOT) not in sys.path:
 
 
 from converter import convert_contents  # noqa: E402
+from sub2mihomo import (  # noqa: E402
+    PROVIDER_TEMPLATE_ID,
+    build_provider_config,
+    convert_content_to_provider_yaml,
+    convert_contents_to_mihomo_text,
+    dump_mihomo_yaml,
+)
 from sub2singbox import normalize_certificate_policies  # noqa: E402
 from template_options import apply_template_options, get_template_options  # noqa: E402
 from subscription_utils import (  # noqa: E402
@@ -49,7 +61,10 @@ from subscription_utils import (  # noqa: E402
 from template_registry import (  # noqa: E402
     alias_file_map as _alias_file_map,
     resolve_template_file as _resolve_template_file,
+    resolve_template_id as _resolve_template_id,
     short_aliases as _short_aliases,
+    template_format as _template_format,
+    template_formats as _template_formats,
 )
 
 DEFAULT_TEMPLATE = "config_phone.json"
@@ -101,10 +116,28 @@ async def _load_template(env, name: str | None) -> dict:
         text = await _load_asset_text(env, resolved)
     except FileNotFoundError as exc:
         raise ValueError(f"找不到模板文件：{resolved}") from exc
+    if resolved.endswith((".yaml", ".yml")):
+        data = yaml.safe_load(text)
+        if not isinstance(data, dict):
+            raise ValueError("mihomo 模板 YAML 根节点必须是对象")
+        return data
     data = json.loads(text)
     if not isinstance(data, dict):
         raise ValueError("配置模板 JSON 根节点必须是对象")
     return data
+
+
+def _yaml_response(body: str, filename: str):
+    return Response(
+        body,
+        status=200,
+        headers={
+            "Content-Type": "text/yaml; charset=utf-8",
+            "Cache-Control": "public, max-age=60",
+            "Content-Disposition": f'inline; filename="{filename}"',
+            **CORS_HEADERS,
+        },
+    )
 
 
 def _api_key_from_env(env) -> str | None:
@@ -118,7 +151,65 @@ def _api_key_from_env(env) -> str | None:
     return text or None
 
 
+# --- UI 会话 cookie：HMAC 签名，签名材料由 SUB2SB_API_KEY 派生 ---
+SESSION_COOKIE_NAME = "sub2sb_session"
+SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
+
+
+def _session_signing_key(api_key: str) -> bytes:
+    return hashlib.sha256(f"sub2sb-session:{api_key}".encode("utf-8")).digest()
+
+
+def _make_session_token(api_key: str, now: float | None = None) -> str:
+    expiry = int(now if now is not None else time.time()) + SESSION_TTL_SECONDS
+    signature = hmac.new(
+        _session_signing_key(api_key),
+        f"sub2sb-session:{expiry}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"{expiry}.{signature}"
+
+
+def _verify_session_token(token: str, api_key: str, now: float | None = None) -> bool:
+    if not token or "." not in token:
+        return False
+    expiry_text, _, signature = token.partition(".")
+    try:
+        expiry = int(expiry_text)
+    except ValueError:
+        return False
+    if expiry <= int(now if now is not None else time.time()):
+        return False
+    expected = hmac.new(
+        _session_signing_key(api_key),
+        f"sub2sb-session:{expiry}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(signature, expected)
+
+
+def _session_cookie_value(request) -> str | None:
+    header = request.headers.get("Cookie") or request.headers.get("cookie") or ""
+    for part in str(header).split(";"):
+        name, _, value = part.strip().partition("=")
+        if name == SESSION_COOKIE_NAME:
+            return value
+    return None
+
+
+def _session_cookie_header(token: str, max_age: int) -> str:
+    return (
+        f"{SESSION_COOKIE_NAME}={token}; Max-Age={max_age}; Path=/; "
+        "HttpOnly; Secure; SameSite=Lax"
+    )
+
+
 def _is_authorized(request, env, query: dict) -> bool:
+    """管理侧鉴权：请求头 Bearer / X-API-Key，或 UI 会话 cookie。
+
+    ?api_key= 查询参数已按产品决定全面停用（见汇报）：它会把密钥写进
+    URL、日志与浏览器历史，客户端拉取改走 /s/{id} 令牌链接。
+    """
     expected = _api_key_from_env(env)
     if not expected:
         return True
@@ -133,9 +224,9 @@ def _is_authorized(request, env, query: dict) -> bool:
     if header_key == expected:
         return True
 
-    for item in query.get("api_key", []):
-        if item == expected:
-            return True
+    cookie_token = _session_cookie_value(request)
+    if cookie_token and _verify_session_token(cookie_token, expected):
+        return True
     return False
 
 
@@ -224,10 +315,23 @@ def _load_custom_template(value) -> dict:
 
 
 def _convert(
-    contents: list[str], template: dict, node_filter: dict | None = None
-) -> tuple[dict, int]:
+    contents: list[str],
+    template: dict,
+    node_filter: dict | None = None,
+    template_format: str = "singbox",
+) -> tuple[str, object, int]:
+    """按模板格式转换，返回 (kind, body, node_count)。
+
+    kind == "json" 时 body 是 sing-box 配置字典；kind == "yaml" 时
+    body 是 mihomo YAML 文本。
+    """
+    if template_format == "mihomo":
+        text, node_count, _notes = convert_contents_to_mihomo_text(
+            contents, template, node_filter=node_filter
+        )
+        return "yaml", text, node_count
     config, node_count = convert_contents(contents, template, node_filter=node_filter)
-    return config, node_count
+    return "json", config, node_count
 
 
 def _validate_profile(payload: dict) -> dict:
@@ -279,9 +383,14 @@ def _validate_profile(payload: dict) -> dict:
     if not isinstance(template_name, str):
         raise ValueError("template 必须是模板名称")
     try:
-        _resolve_template_name(template_name)
+        resolved_template_id = _resolve_template_id(template_name)
     except ValueError as exc:
-        raise ValueError("template 必须是 phone、linux、windows 或 momo") from exc
+        raise ValueError(
+            "template 必须是 phone、linux、windows、momo、mihomo 或 mihomo-sub"
+        ) from exc
+    if resolved_template_id == PROVIDER_TEMPLATE_ID and contents is not None:
+        # mihomo-sub 是 proxy-providers 形态，只能用订阅链接作为来源
+        raise ValueError("mihomo-sub 模板只能使用订阅链接（urls）作为来源")
     if payload.get("template_json") is not None:
         _load_custom_template(payload["template_json"])
         if payload.get("template_options") is not None:
@@ -340,11 +449,30 @@ class Default(WorkerEntrypoint):
             )
 
         if method == "GET" and path.startswith("/s/"):
-            profile_id = path.removeprefix("/s/")
+            rest = path.removeprefix("/s/")
+            provider_match = re.fullmatch(
+                r"([A-Za-z0-9_-]{8,24})/provider/(\d+)", rest
+            )
+            if provider_match:
+                try:
+                    return await self._handle_provider(
+                        provider_match.group(1), int(provider_match.group(2))
+                    )
+                except SubscriptionFetchError as exc:
+                    return _json_response(exc.status_code, {"error": str(exc)})
+                except ValueError as exc:
+                    return _json_response(400, {"error": str(exc)})
+                except RuntimeError as exc:
+                    return _json_response(503, {"error": str(exc)})
+                except Exception:
+                    logging.exception("Provider fetch failed")
+                    return _json_response(500, {"error": "订阅拉取失败"})
+            profile_id = rest
             if not re.fullmatch(r"[A-Za-z0-9_-]{8,24}", profile_id):
                 return _json_response(404, {"error": "订阅配置不存在"})
             try:
-                return await self._handle_saved_profile(profile_id)
+                origin = f"{parsed.scheme}://{parsed.netloc}"
+                return await self._handle_saved_profile(profile_id, origin)
             except SubscriptionFetchError as exc:
                 return _json_response(exc.status_code, {"error": str(exc)})
             except ValueError as exc:
@@ -354,6 +482,12 @@ class Default(WorkerEntrypoint):
             except Exception:
                 logging.exception("Saved subscription conversion failed")
                 return _json_response(500, {"error": "订阅配置转换失败"})
+
+        if method == "POST" and path == "/api/session":
+            return await self._handle_session_login(request)
+
+        if method == "POST" and path == "/api/session/logout":
+            return self._handle_session_logout()
 
         if not _is_authorized(request, self.env, query):
             return _json_response(401, {"error": "Unauthorized"})
@@ -367,10 +501,28 @@ class Default(WorkerEntrypoint):
             if method == "GET" and path == "/api/options":
                 template_name = (query.get("template") or [DEFAULT_TEMPLATE])[0]
                 template = await _load_template(self.env, template_name)
-                return _json_response(
-                    200,
-                    get_template_options(template),
-                )
+                if _template_format(template_name) == "mihomo":
+                    # template_options 是 sing-box 模板概念；mihomo 模板
+                    # 只回格式与分组名，保持响应外形与 sing-box 版一致
+                    return _json_response(
+                        200,
+                        {
+                            "format": "mihomo",
+                            "template": _resolve_template_name(template_name),
+                            "groups": [
+                                item.get("name")
+                                for item in template.get("proxy-groups", [])
+                                if isinstance(item, dict)
+                            ],
+                            "dns_servers": [],
+                            "rule_sets": [],
+                            "matching_rules": [],
+                        },
+                    )
+                options = get_template_options(template)
+                options["format"] = "singbox"
+                options["template"] = _resolve_template_name(template_name)
+                return _json_response(200, options)
 
             if method == "GET" and path in ("/sub", "/api/sub"):
                 return await self._handle_sub(query)
@@ -391,6 +543,44 @@ class Default(WorkerEntrypoint):
         except Exception:
             logging.exception("Worker request failed")
             return _json_response(500, {"error": "转换失败，请检查订阅链接和模板"})
+
+    async def _handle_session_login(self, request):
+        """UI 用 API Key 换取签名会话 cookie，之后管理调用凭 cookie。"""
+        expected = _api_key_from_env(self.env)
+        if not expected:
+            return _json_response(503, {"error": "未配置 SUB2SB_API_KEY，无需登录"})
+        provided = None
+        auth = request.headers.get("Authorization") or request.headers.get("authorization")
+        if auth:
+            parts = str(auth).split()
+            if len(parts) == 2 and parts[0].lower() == "bearer":
+                provided = parts[1]
+        if provided is None:
+            raw = await request.text()
+            if raw and str(raw).strip():
+                try:
+                    payload = json.loads(raw)
+                except json.JSONDecodeError:
+                    return _json_response(400, {"error": "请求 JSON 无效"})
+                if isinstance(payload, dict):
+                    candidate = payload.get("api_key")
+                    if isinstance(candidate, str):
+                        provided = candidate
+        if provided is None or not hmac.compare_digest(provided, expected):
+            return _json_response(401, {"error": "API Key 无效"})
+        token = _make_session_token(expected)
+        return _json_response(
+            200,
+            {"ok": True},
+            {"Set-Cookie": _session_cookie_header(token, SESSION_TTL_SECONDS)},
+        )
+
+    def _handle_session_logout(self):
+        return _json_response(
+            200,
+            {"ok": True},
+            {"Set-Cookie": _session_cookie_header("", 0)},
+        )
 
     def _profile_kv(self):
         binding = getattr(self.env, "SUBSCRIPTIONS", None)
@@ -421,6 +611,27 @@ class Default(WorkerEntrypoint):
     async def _handle_profiles(self, request, method, path):
         binding = self._profile_kv()
         profile_id = path.removeprefix("/api/subscriptions").strip("/")
+        if method == "POST" and profile_id.endswith("/reset-token"):
+            # 单条令牌重置：记录迁到新 ID，旧 /s/ 链接随即失效
+            target_id = profile_id[: -len("/reset-token")]
+            existing = await self._read_profile(target_id)
+            if existing is None:
+                return _json_response(404, {"error": "订阅配置不存在"})
+            record = dict(existing)
+            record["updated_at"] = datetime.now(timezone.utc).isoformat(
+                timespec="seconds"
+            )
+            for _ in range(5):
+                new_id = secrets.token_urlsafe(18)
+                if await self._read_profile(new_id) is None:
+                    break
+            else:
+                raise RuntimeError("无法生成唯一的短链接 ID")
+            await binding.put(
+                PROFILE_PREFIX + new_id, json.dumps(record, ensure_ascii=False)
+            )
+            await binding.delete(PROFILE_PREFIX + target_id)
+            return _json_response(200, self._profile_summary(new_id, record))
         if method == "GET":
             if profile_id:
                 profile = await self._read_profile(profile_id)
@@ -460,7 +671,8 @@ class Default(WorkerEntrypoint):
                 return _json_response(404, {"error": "Not found"})
             record = _validate_profile(payload)
             for _ in range(5):
-                profile_id = secrets.token_urlsafe(12)
+                # 新令牌加长到 24 字符；旧 16 字符令牌记录继续可用
+                profile_id = secrets.token_urlsafe(18)
                 if await self._read_profile(profile_id) is None:
                     break
             else:
@@ -482,10 +694,38 @@ class Default(WorkerEntrypoint):
             self._profile_summary(profile_id, record),
         )
 
-    async def _handle_saved_profile(self, profile_id):
+    async def _handle_saved_profile(self, profile_id, origin=""):
         profile = await self._read_profile(profile_id)
         if profile is None:
             return _json_response(404, {"error": "订阅配置不存在"})
+        template_id = None
+        template_format = "singbox"
+        if "template_json" not in profile:
+            template_id = _resolve_template_id(
+                profile.get("template", DEFAULT_TEMPLATE)
+            )
+            template_format = _template_format(
+                profile.get("template", DEFAULT_TEMPLATE)
+            )
+        if template_id == PROVIDER_TEMPLATE_ID:
+            # proxy-providers 形态：provider 地址指向本服务的按来源端点
+            # /s/{id}/provider/{n}，源订阅地址只留在方案记录里、不进
+            # 客户端配置；端点被拉取时实时回源（见 _handle_provider）
+            if "urls" not in profile:
+                raise ValueError("mihomo-sub 模板的订阅配置必须使用订阅链接来源")
+            template = await _load_template(
+                self.env, profile.get("template", DEFAULT_TEMPLATE)
+            )
+            endpoint_urls = [
+                f"{origin}/s/{profile_id}/provider/{index}"
+                for index in range(1, len(profile["urls"]) + 1)
+            ]
+            config, _provider_count = build_provider_config(
+                template, endpoint_urls
+            )
+            return _yaml_response(
+                dump_mihomo_yaml(config), f"mihomo-{profile_id}.yaml"
+            )
         if "urls" in profile:
             contents = [await _fetch_subscription(url) for url in profile["urls"]]
         else:
@@ -496,10 +736,16 @@ class Default(WorkerEntrypoint):
             else await _load_template(self.env, profile.get("template", DEFAULT_TEMPLATE))
         )
         if "template_json" not in profile and profile.get("template_options") is not None:
+            if template_format == "mihomo":
+                raise ValueError("mihomo 模板不支持 template_options")
             template = apply_template_options(template, profile["template_options"])
-        config, _node_count = _convert(contents, template, profile.get("node_filter", {}))
+        kind, body, _node_count = _convert(
+            contents, template, profile.get("node_filter", {}), template_format
+        )
+        if kind == "yaml":
+            return _yaml_response(body, f"mihomo-{profile_id}.yaml")
         return Response(
-            json.dumps(config, ensure_ascii=False, indent=2),
+            json.dumps(body, ensure_ascii=False, indent=2),
             status=200,
             headers={
                 "Content-Type": "application/json; charset=utf-8",
@@ -508,6 +754,32 @@ class Default(WorkerEntrypoint):
                 **CORS_HEADERS,
             },
         )
+
+    async def _handle_provider(self, profile_id, index):
+        """mihomo-sub 的按来源 provider 端点：实时回源拉取该方案的第
+        index 条源订阅，转换后只返回 proxies 一节。与 /s/{id} 同属能力
+        链接模型（方案 ID 即凭证），不要求 API Key。"""
+        profile = await self._read_profile(profile_id)
+        if profile is None:
+            return _json_response(404, {"error": "订阅配置不存在"})
+        template_id = None
+        if "template_json" not in profile:
+            try:
+                template_id = _resolve_template_id(
+                    profile.get("template", DEFAULT_TEMPLATE)
+                )
+            except ValueError:
+                template_id = None
+        if template_id != PROVIDER_TEMPLATE_ID or "urls" not in profile:
+            return _json_response(404, {"error": "订阅配置不存在"})
+        urls = profile["urls"]
+        if index < 1 or index > len(urls):
+            return _json_response(404, {"error": "订阅配置不存在"})
+        content = await _fetch_subscription(urls[index - 1])
+        text, _node_count = convert_content_to_provider_yaml(
+            content, profile.get("node_filter", {})
+        )
+        return _yaml_response(text, f"provider-{index}.yaml")
 
     def _handle_info(self):
         return _json_response(
@@ -520,14 +792,19 @@ class Default(WorkerEntrypoint):
                     "GET /sub",
                     "GET /api/sub",
                     "GET /s/{id}",
+                    "GET /s/{id}/provider/{n}",
                     "GET/POST /api/subscriptions",
                     "GET/PATCH/DELETE /api/subscriptions/{id}",
+                    "POST /api/subscriptions/{id}/reset-token",
+                    "POST /api/session",
+                    "POST /api/session/logout",
                     "GET /api/options",
                     "GET /api",
                     "POST /api",
                 ],
                 "templates": sorted(set(TEMPLATE_ALIASES.values())),
                 "template_aliases": _short_aliases(),
+                "template_formats": _template_formats(),
                 "default_template": DEFAULT_TEMPLATE,
                 "web_ui": "/",
                 "subscription": {
@@ -535,8 +812,8 @@ class Default(WorkerEntrypoint):
                     "query": {
                         "url": "原订阅链接（必填）",
                         "urls": "多个订阅，逗号分隔（可选）",
-                        "template": "phone | linux | windows | momo（默认 phone；openwrt 为 linux 的弃用别名）",
-                        "api_key": "若配置了 SUB2SB_API_KEY 则必填",
+                        "template": "phone | linux | windows | momo | mihomo | mihomo-sub（默认 phone；openwrt 为 linux 的弃用别名；mihomo-sub 需先保存为方案、再经 /s/{id} 拉取）",
+                        "auth": "管理接口需请求头 Bearer / X-API-Key 或 UI 会话 cookie（POST /api/session 换取）；?api_key= 查询参数已停用。客户端拉取请使用已保存方案的 /s/{id} 令牌链接",
                     },
                     "example": "/sub?url=https%3A%2F%2Fexample.com%2Fsubscribe&template=phone",
                 },
@@ -556,10 +833,21 @@ class Default(WorkerEntrypoint):
                 "请提供订阅链接参数 url，例如 /sub?url=https%3A%2F%2Fexample.com%2Fsub&template=phone"
             )
         template_name = (query.get("template") or [DEFAULT_TEMPLATE])[0]
+        if _resolve_template_id(template_name) == PROVIDER_TEMPLATE_ID:
+            # provider 地址必须指向已保存方案的按来源端点，一次性链接
+            # 没有方案 ID 可供寻址，明确报错引导先保存方案
+            raise ValueError(
+                "mihomo-sub 模板的 provider 地址指向已保存方案的按来源端点，"
+                "一次性链接无法生成：请先在订阅管理中保存方案，再通过 /s/{id} 链接拉取"
+            )
         contents = [await _fetch_subscription(u) for u in urls]
         template = await _load_template(self.env, template_name)
-        config, _node_count = _convert(contents, template)
-        body = json.dumps(config, ensure_ascii=False, indent=2)
+        kind, body, _node_count = _convert(
+            contents, template, template_format=_template_format(template_name)
+        )
+        if kind == "yaml":
+            return _yaml_response(body, "mihomo.yaml")
+        body = json.dumps(body, ensure_ascii=False, indent=2)
         headers = {
             "Content-Type": "application/json; charset=utf-8",
             "Cache-Control": "public, max-age=60",
@@ -585,20 +873,34 @@ class Default(WorkerEntrypoint):
 
         template_obj = None
         template_name = payload.get("template", DEFAULT_TEMPLATE)
+        template_id = None
+        template_format = "singbox"
         if "template_json" in payload:
             if "template" in payload:
                 raise ValueError("template 与 template_json 不能同时使用")
             template_obj = _load_custom_template(payload["template_json"])
         else:
+            template_id = _resolve_template_id(template_name)
+            template_format = _template_format(template_name)
             template_obj = await _load_template(self.env, template_name)
 
         if payload.get("template_options") is not None:
             if "template_json" in payload:
                 raise ValueError("自定义模板不能与 template_options 同时使用")
+            if template_format == "mihomo":
+                raise ValueError("mihomo 模板不支持 template_options")
             if not isinstance(payload["template_options"], dict):
                 raise ValueError("template_options 必须是对象")
             template_obj = apply_template_options(
                 template_obj, payload["template_options"]
+            )
+
+        if template_id == PROVIDER_TEMPLATE_ID:
+            # provider 地址必须指向已保存方案的按来源端点，一次性转换
+            # 没有方案 ID 可供寻址，明确报错引导先保存方案
+            raise ValueError(
+                "mihomo-sub 模板的 provider 地址指向已保存方案的按来源端点，"
+                "一次性转换无法生成：请先在订阅管理中保存方案，再通过 /s/{id} 链接拉取"
             )
 
         contents: list[str] = []
@@ -627,5 +929,9 @@ class Default(WorkerEntrypoint):
                 raise ValueError("请在 content 字段中提供 YAML 或订阅文本")
             contents = raw_contents
 
-        config, node_count = _convert(contents, template_obj, payload.get("node_filter"))
-        return _json_response(200, {"config": config, "node_count": node_count})
+        kind, body, node_count = _convert(
+            contents, template_obj, payload.get("node_filter"), template_format
+        )
+        if kind == "yaml":
+            return _yaml_response(body, "mihomo.yaml")
+        return _json_response(200, {"config": body, "node_count": node_count})

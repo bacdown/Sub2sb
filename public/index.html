@@ -3155,8 +3155,9 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
                 <aside class="source-side">
                   <h3>支持的来源</h3>
                   <ul><li>HTTP / HTTPS 订阅 URL</li><li>YAML / TXT / JSON 文件</li><li>Base64 订阅内容</li><li>Sub URL</li></ul>
-                  <div style="margin-top:14px" class="field"><label>API 访问密钥</label><div class="api-key-row"><input id="api-key" type="password" placeholder="留空表示无需鉴权"><button id="reload-options-api-key" class="api-key-reload" type="button" aria-label="读取 / 刷新基础配置选项" title="读取 / 刷新基础配置选项"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.64 5.64A9 9 0 0 1 20 12M4 12a9 9 0 0 0 14.36 6.36"/></svg></button></div></div>
-                  <div class="hint api-key-security-hint" style="margin-top:7px">仅随请求发送，不写入 localStorage。</div>
+                  <div style="margin-top:14px" class="field"><label>API 访问密钥</label><div class="api-key-row"><input id="api-key" type="password" placeholder="留空表示无需鉴权"><button id="reload-options-api-key" class="api-key-reload" type="button" aria-label="读取 / 刷新基础配置选项" title="读取 / 刷新基础配置选项"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.64 5.64A9 9 0 0 1 20 12M4 12a9 9 0 0 0 14.36 6.36"/></svg></button></div><div class="api-key-row" style="margin-top:7px"><button id="session-login" class="secondary" type="button">登录</button><button id="session-logout" class="secondary" type="button">退出</button></div></div>
+                  <div class="hint api-key-security-hint" style="margin-top:7px">填入密钥后点「登录」换取 30 天会话 cookie，之后管理操作凭 cookie 进行，不必每次输密钥；密钥不写入 localStorage。客户端拉取请使用订阅管理中的 /s/ 短链接（链接不再携带 API Key）。</div>
+                  <div id="session-status" class="hint" style="margin-top:4px"></div>
                 </aside>
               </div>
 
@@ -3734,6 +3735,43 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
 
     function apiHeaders() {
       return apiKey.value ? { Authorization: `Bearer ${apiKey.value}` } : {};
+    }
+
+    // UI 会话：用 API Key 向 /api/session 换取签名 cookie（30 天），
+    // 之后管理调用凭 cookie 进行；无 cookie 时请求头 key 照常可用
+    let sessionActive = false;
+    const sessionStatus = document.querySelector("#session-status");
+    function setSessionStatus(message) {
+      if (sessionStatus) sessionStatus.textContent = message;
+    }
+    async function establishSession() {
+      const secret = apiKey.value.trim();
+      if (!secret) {
+        setSessionStatus("请先填写 API 访问密钥再登录。");
+        return;
+      }
+      try {
+        const response = await fetch("/api/session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ api_key: secret }),
+        });
+        if (!response.ok) throw new Error("登录失败，请检查 API 访问密钥。");
+        sessionActive = true;
+        setSessionStatus("已登录：本浏览器 30 天内管理操作凭会话 cookie 进行。");
+      } catch (error) {
+        sessionActive = false;
+        setSessionStatus(error.message || "登录失败。");
+      }
+    }
+    async function endSession() {
+      try {
+        await fetch("/api/session/logout", { method: "POST" });
+      } catch {
+        // 退出以服务端清 cookie 为准，网络失败时仅更新本地状态提示
+      }
+      sessionActive = false;
+      setSessionStatus("已退出，会话 cookie 已清除。");
     }
 
     function checkedValues(container) {
@@ -4447,6 +4485,8 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
         reloadOptionsFromApiKey();
       }
     });
+    document.querySelector("#session-login").addEventListener("click", establishSession);
+    document.querySelector("#session-logout").addEventListener("click", endSession);
 
     template.addEventListener("change", () => {
       const customSelected = template.value === "custom";
@@ -4962,12 +5002,12 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
     });
 
     async function profileRequest(path, options = {}) {
-      if (!apiKey.value.trim()) throw new Error("请先填写 API 访问密钥。");
+      // 凭请求头 key 或已登录的会话 cookie 调用管理接口
       const response = await fetch(path, {
         ...options,
         headers: {
           ...(options.headers || {}),
-          Authorization: `Bearer ${apiKey.value.trim()}`,
+          ...apiHeaders(),
           ...(options.body ? { "Content-Type": "application/json" } : {}),
         },
       });
@@ -5337,10 +5377,6 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
     }
 
     async function refreshProfiles() {
-      if (!apiKey.value.trim()) {
-        profileStatus("填写 API 访问密钥后可管理已保存的订阅。", "");
-        return;
-      }
       profileStatus("正在读取订阅列表…");
       try {
         const profiles = await profileRequest("/api/subscriptions");
@@ -5348,7 +5384,11 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
         renderProfiles(profiles);
         profileStatus("");
       } catch (error) {
-        profileStatus(error.message, "error");
+        if (/Unauthorized/.test(error.message || "")) {
+          profileStatus("填写 API 访问密钥并登录后可管理已保存的订阅。", "");
+        } else {
+          profileStatus(error.message, "error");
+        }
       }
     }
 
@@ -5502,14 +5542,10 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
           "config_windows.json": "windows",
           "momo.json": "momo",
         }[template.value] || "momo");
-        const secret = apiKey.value.trim();
-        if (secret) params.set("api_key", secret);
         remoteSubscriptionLink.href = `${location.origin}/sub?${params.toString()}`;
         remoteSubscriptionLink.textContent = remoteSubscriptionLink.href;
         remoteLinkResult.hidden = false;
-        remoteLinkStatus.textContent = secret
-          ? "链接已生成。它包含 API Key，请按敏感凭据保管。"
-          : "链接已生成，可添加到 sing-box 客户端作为远程配置。";
+        remoteLinkStatus.textContent = "链接已生成。注意：链接不再携带 API Key，部署启用鉴权时客户端无法直接用它拉取；请改用订阅管理中保存方案生成的 /s/ 短链接。";
         remoteLinkStatus.className = "status success";
       } catch (error) {
         remoteLinkStatus.textContent = error.message;
