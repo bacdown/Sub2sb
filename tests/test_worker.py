@@ -109,7 +109,7 @@ class WorkerSubscriptionTests(unittest.IsolatedAsyncioTestCase):
         kv = _WorkerKV()
         entrypoint = _entrypoint()
         entrypoint.env.SUBSCRIPTIONS = kv
-        entrypoint.env.YAML2SB_API_KEY = "test-secret"
+        entrypoint.env.SUB2SB_API_KEY = "test-secret"
         profile_content = """proxies:
   - name: Japan 01
     type: hysteria2
