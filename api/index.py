@@ -41,7 +41,7 @@ from template_options import (
 )
 
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
-# 模板注册表是单一事实源：别名（含 openwrt 弃用别名）与文件映射都在
+# 模板注册表是单一事实源：别名与文件映射都在
 # template_registry.py 中定义，方便订阅链接里写 template=phone
 from template_registry import (
     alias_file_map as _alias_file_map,
@@ -765,7 +765,7 @@ class handler(BaseHTTPRequestHandler):
                     "query": {
                         "url": "原订阅链接（必填，可重复或与 urls 同用）",
                         "urls": "多个订阅链接，逗号分隔（可选）",
-                        "template": "phone | linux | windows | momo | mihomo | mihomo-sub（默认 phone；openwrt 为 linux 的弃用别名；mihomo-sub 需先保存为方案、再经 /s/{id} 拉取）",
+                        "template": "phone | linux | windows | momo | mihomo | mihomo-sub（默认 phone；mihomo-sub 需先保存为方案、再经 /s/{id} 拉取）",
                         "auth": "管理接口需请求头 Bearer / X-API-Key 或 UI 会话 cookie（POST /api/session 换取）；?api_key= 查询参数已停用。客户端拉取请使用已保存方案的 /s/{id} 令牌链接",
                     },
                     "example": (

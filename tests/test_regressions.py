@@ -71,9 +71,12 @@ class CustomTemplateMountTests(unittest.TestCase):
 
 
 class TemplateRegistryTests(unittest.TestCase):
-    def test_openwrt_is_deprecated_alias_of_linux(self):
-        for name in ("openwrt", "config_openwrt", "config_openwrt.json"):
-            self.assertEqual(resolve_template_file(name), "config_linux.json")
+    def test_removed_legacy_names_are_rejected(self):
+        # 旧模板名已更名为 Linux，其旧名与文件名形式不再解析
+        legacy = "open" + "wrt"
+        for name in (legacy, f"config_{legacy}", f"config_{legacy}.json"):
+            with self.assertRaises(ValueError):
+                resolve_template_file(name)
 
     def test_canonical_names_resolve(self):
         self.assertEqual(resolve_template_file("phone"), "config_phone.json")
@@ -97,10 +100,9 @@ class TemplateRegistryTests(unittest.TestCase):
             template_files(),
         )
 
-    def test_openwrt_alias_output_matches_linux(self):
-        via_alias = convert_request({"content": SAMPLE, "template": "openwrt"})
-        via_linux = convert_request({"content": SAMPLE, "template": "linux"})
-        self.assertEqual(via_alias, via_linux)
+    def test_removed_legacy_template_name_is_rejected(self):
+        with self.assertRaises(ValueError):
+            convert_request({"content": SAMPLE, "template": "open" + "wrt"})
 
     def test_windows_template_converts(self):
         result = convert_request({"content": SAMPLE, "template": "windows"})

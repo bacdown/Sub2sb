@@ -38,11 +38,6 @@ ALIASES = {
     "mihomo_sub": "mihomo-sub",
     "mihomo_sub.yaml": "mihomo-sub",
     "mihomo-sub.yaml": "mihomo-sub",
-    # 已弃用别名：OpenWrt 模板已更名为 Linux。保留旧名解析，兼容已保存的
-    # 订阅方案与在用的 /sub?template=openwrt 直链，不要直接删除。
-    "openwrt": "linux",
-    "config_openwrt": "linux",
-    "config_openwrt.json": "linux",
 }
 
 
@@ -74,7 +69,7 @@ def template_files():
 
 
 def alias_file_map():
-    """全部别名（含弃用别名）-> 模板文件，供各入口的兼容映射使用。"""
+    """全部别名 -> 模板文件，供各入口的兼容映射使用。"""
     return {alias: TEMPLATES[template_id]["file"] for alias, template_id in ALIASES.items()}
 
 

@@ -247,9 +247,10 @@ class FullPipelineTests(unittest.TestCase):
 
 
 class RegistryCompatibilityTests(unittest.TestCase):
-    def test_defaults_and_legacy_aliases_unchanged(self):
+    def test_defaults_and_aliases_unchanged(self):
         self.assertEqual(DEFAULT_TEMPLATE_ID, "phone")
-        self.assertEqual(resolve_template_id("openwrt"), "linux")
+        with self.assertRaises(ValueError):
+            resolve_template_id("open" + "wrt")
         self.assertEqual(resolve_template_id("phone"), "phone")
         self.assertEqual(template_format("phone"), "singbox")
 

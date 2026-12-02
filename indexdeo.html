@@ -628,7 +628,7 @@
       if(state.template==="custom"||state.template==="compose")throw new Error("直链仅支持内置模板；自定义配置请保存为订阅短链接。");
       if(lines($("#include").value)||lines($("#exclude").value))throw new Error("远程直链不支持节点筛选，请保存为订阅组合。");
       const p=new URLSearchParams();urls.forEach(u=>p.append("url",u));
-      p.set("template",{"config_phone.json":"phone","config_linux.json":"linux","config_openwrt.json":"linux","config_windows.json":"windows","momo.json":"momo"}[state.template]||"momo");
+      p.set("template",{"config_phone.json":"phone","config_linux.json":"linux","config_windows.json":"windows","momo.json":"momo"}[state.template]||"momo");
       const key=$("#api-key").value.trim()||$("#settings-api-key").value.trim();if(key)p.set("api_key",key);
       const link=`${location.origin}/sub?${p}`;showModal("远程订阅链接",`<div class="field"><label>sing-box 远程配置</label><input id="modal-link" value="${esc(link)}" readonly></div><button class="primary" style="margin-top:12px;width:100%" id="modal-copy">复制链接</button>`);
       $("#modal-copy").onclick=async()=>{await navigator.clipboard.writeText(link);$("#modal-copy").textContent="已复制 ✓"};

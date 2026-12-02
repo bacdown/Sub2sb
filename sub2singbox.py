@@ -2116,7 +2116,6 @@ def main():
             output_name = {
                 "config_phone.json": "sing-box-phone.json",
                 "config_linux.json": "sing-box-linux.json",
-                "config_openwrt.json": "sing-box-linux.json",
                 "config_windows.json": "sing-box-windows.json",
             }.get(template_name, "sing-box.json")
             output_path = os.path.join(output_directory, output_name)

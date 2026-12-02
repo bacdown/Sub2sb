@@ -5444,7 +5444,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
           templateSelect.value = selectedTemplate.includes("mihomo-sub") || selectedTemplate.includes("mihomo_sub")
             ? "mihomo-sub"
             : selectedTemplate.includes("mihomo") ? "mihomo"
-            : selectedTemplate.includes("openwrt") || selectedTemplate.includes("linux")
+            : selectedTemplate.includes("linux")
             ? "linux"
             : selectedTemplate.includes("windows") ? "windows"
             : selectedTemplate.includes("momo") ? "momo" : "phone";
@@ -5549,7 +5549,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
       const value = String(profile.template || "phone");
       if (value.includes("mihomo-sub") || value.includes("mihomo_sub")) return "mihomo 多订阅配置";
       if (value.includes("mihomo")) return "mihomo 配置";
-      if (value.includes("linux") || value.includes("openwrt")) return "Linux 配置";
+      if (value.includes("linux")) return "Linux 配置";
       if (value.includes("windows")) return "Windows 配置";
       if (value.includes("momo")) return "Momo 配置";
       return "iPhone 配置";
@@ -5819,7 +5819,6 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
         params.set("template", {
           "config_phone.json": "phone",
           "config_linux.json": "linux",
-          "config_openwrt.json": "linux",
           "config_windows.json": "windows",
           "momo.json": "momo",
           "mihomo": "mihomo",

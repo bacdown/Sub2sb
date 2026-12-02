@@ -2,14 +2,14 @@
 
 **Language:** [中文](README.md) · [English](README.en.md)
 
-将 Clash YAML、Base64 订阅或常见代理 URI 转换为 sing-box JSON。支持多文件 / 多订阅合并、节点名称筛选、保存订阅组合和短链接远程 JSON；提供本地网页版、Docker、Vercel、Cloudflare Workers 与命令行用法。
+将 Clash YAML、Base64 订阅或常见代理 URI 转换为 sing-box JSON 或 mihomo YAML。支持多文件 / 多订阅合并、节点名称筛选、保存订阅组合和短链接远程配置；提供本地网页版、Docker、Vercel、Cloudflare Workers 与命令行用法。
 
 ## 目录
 
 - [支持范围](#支持范围)
 - [部署概览](#部署概览)
-- [部署到 Vercel](#部署到-vercel)
 - [部署到 Cloudflare Workers](#部署到-cloudflare-workers)
+- [部署到 Vercel](#部署到-vercel)
 - [Docker Compose](#使用-docker-compose-部署)
 - [本地启动网页版](#本地启动网页版)
 - [HTTP API](#http-api-使用方法)
@@ -32,7 +32,8 @@
 - URI：`vmess://`、`vless://`、`trojan://`、`ss://`、`hysteria2://` / `hy2://`、`hysteria://`、`tuic://`、`anytls://`
 - Clash 节点类型：Shadowsocks（含 obfs / v2ray-plugin / shadow-tls 插件）、VMess、VLESS（含 Reality）、Trojan、Hysteria2、Hysteria v1、TUIC、AnyTLS、HTTP、SOCKS5
 - Hysteria2：端口跳跃（`ports` / `mport`）、带宽、`alpn: h3`、`disable_chrome_parrot`（兼容 sing-box 1.14+ Ed25519 证书节点）
-- 将解析出的节点并入 sing-box JSON 模板中的策略组
+- 将解析出的节点并入 sing-box JSON 模板或 mihomo YAML 模板中的策略组
+- mihomo 输出有两种形态：内联版（节点直接写进配置）与多订阅版（`proxy-providers`，只能保存为方案后经短链接拉取，拉取时由部署端实时回源）
 
 不支持的节点会被跳过；如果没有解析到任何可用节点，转换会报错。
 
@@ -45,6 +46,9 @@
 - 支持 `GET /sub` 远程订阅转换；可部署到 Vercel 与 Cloudflare Workers
 - Workers 远程请求使用平台支持的 Fetch 参数格式，并校验每次重定向及订阅大小
 - Vercel 与 Workers 共用订阅 URL 校验和参数处理；远程下载失败返回 `502`，内容超限返回 `413`
+- 新增 mihomo 双模板（`mihomo` 内联版与 `mihomo-sub` 多订阅版）；多订阅版的 provider 由部署端实时回源，源订阅地址不进入客户端配置
+- 鉴权改为读写分层：客户端拉取走 `/s/<令牌>` 短链，管理操作走请求头密钥或网页会话 cookie；`?api_key=` 查询参数已停用
+- 网页版统一为五页共用顶栏（登录、主题、语言），模板选择器按 sing-box / mihomo 分组
 
 ## 部署概览
 
@@ -52,8 +56,8 @@
 
 | 方式 | 适用场景 | 详细步骤 |
 | --- | --- | --- |
+| Cloudflare Workers | Cloudflare 边缘部署与远程订阅（本项目主用方式） | [部署到 Cloudflare Workers](#部署到-cloudflare-workers) |
 | Vercel | 快速发布公网网页与 API | [部署到 Vercel](#部署到-vercel) |
-| Cloudflare Workers | Cloudflare 边缘部署与远程订阅 | [部署到 Cloudflare Workers](#部署到-cloudflare-workers) |
 | Docker Compose | 自托管、旁路由或内网部署 | [Docker Compose](#使用-docker-compose-部署) |
 | 本机运行 | 本地调试或局域网使用 | [本地启动网页版](#本地启动网页版) |
 
@@ -69,7 +73,7 @@
 4. 保持 Python 项目自动检测设置；如 Vercel 要求选择框架，选择 **Other**。本项目不需要 Build Command 或 Output Directory。
 5. 点击 **Deploy**。部署完成后，API 地址为 `https://<项目名>.vercel.app/api`。
 
-部署配置位于 `vercel.json`。三个内置模板位于 `templates/` 目录：`templates/config_phone.json`、`templates/config_openwrt.json` 和 `templates/momo.json`。修改脚本或模板后，推送到已连接的分支即可触发重新部署。
+部署配置位于 `vercel.json`。六个内置模板位于 `templates/` 目录：sing-box 的 `config_phone.json`、`config_linux.json`、`config_windows.json`、`momo.json` 与 mihomo 的 `mihomo.yaml`、`mihomo_sub.yaml`。修改脚本或模板后，推送到已连接的分支即可触发重新部署。
 
 ### 通过 Vercel CLI 部署
 
@@ -119,6 +123,8 @@ Vercel KV 已停止提供新建服务；新项目请使用 Marketplace 中的 Up
 ## 部署到 Cloudflare Workers
 
 本项目提供 Python Workers 入口（`worker.py`），在 Cloudflare 边缘提供与 Vercel 相同的能力：完整网页 UI、`GET /sub` 远程订阅、`POST /api`（内置模板与自定义 `template_json`）。
+
+本仓库已连接 Cloudflare Workers Builds：推送到 `main` 分支即自动构建发布。下面的 pywrangler 步骤适用于手动部署或在自己的仓库中部署。
 
 ### 环境要求
 
@@ -201,7 +207,7 @@ uv run --python 3.11 pywrangler secret put SUB2SB_API_KEY
 
 ### 启用订阅管理与短链接
 
-短链管理需要 Workers KV namespace，且 Worker binding 名称必须精确为 `SUBSCRIPTIONS`。只创建 namespace 不会自动绑定到 Worker；仓库的 `wrangler.toml` 已包含该 binding，但其中的 `your-kv-namespace-id` 只是示例值，部署前必须替换为自己创建的 namespace ID。
+短链管理需要 Workers KV namespace，且 Worker binding 名称必须精确为 `SUBSCRIPTIONS`。只创建 namespace 不会自动绑定到 Worker；仓库的 `wrangler.toml` 已包含该 binding（其中的 id 是本项目自用的 namespace），自行部署时必须替换为自己创建的 namespace ID。
 
 推荐用 Wrangler 管理绑定，确保后续从命令行部署时配置仍然存在。在项目根目录创建生产 namespace：
 
@@ -209,7 +215,7 @@ uv run --python 3.11 pywrangler secret put SUB2SB_API_KEY
 npx wrangler kv namespace create Sub2sb-subscriptions
 ```
 
-命令输出中会包含 namespace ID。打开项目根目录的 `wrangler.toml`，将现有 `[[kv_namespaces]]` 配置中的 `id` 示例值替换为命令返回的 ID；不要重复追加第二个同名 binding：
+命令输出中会包含 namespace ID。打开项目根目录的 `wrangler.toml`，将现有 `[[kv_namespaces]]` 配置中的 `id` 替换为命令返回的 ID；不要重复追加第二个同名 binding：
 
 ```toml
 [[kv_namespaces]]
@@ -251,11 +257,14 @@ preview_id = "<预览 namespace ID>"
 https://Sub2sb.<你的子域>.workers.dev/sub?url=<URL编码后的原订阅>&template=phone
 ```
 
-| template | 适用场景 |
-|----------|----------|
-| `phone`（默认） | 手机 / SFA / SFI 等 |
-| `openwrt` | OpenWrt / 旁路由 |
-| `momo` | Momo |
+| template | 格式 | 适用场景 |
+|----------|------|----------|
+| `phone`（默认） | sing-box | 手机 / SFA / SFI 等 |
+| `linux` | sing-box | Linux / 桌面 / 服务器 |
+| `windows` | sing-box | Windows |
+| `momo` | sing-box | Momo |
+| `mihomo` | mihomo | Mihomo 内核客户端（节点内联） |
+| `mihomo-sub` | mihomo | 多订阅配置；只能保存为方案后经 `/s/<id>` 拉取 |
 
 配置文件：`wrangler.toml`（入口 `worker.py`）。Worker 入口与转换逻辑位于项目根目录；模板统一读取 `templates/`，网页统一读取 `public/index.html`。Vercel、本地 Web 和 Workers 共用这些资源。
 
@@ -263,15 +272,17 @@ https://Sub2sb.<你的子域>.workers.dev/sub?url=<URL编码后的原订阅>&tem
 
 Vercel、Cloudflare Workers、本地网页版和 Docker Compose 都使用环境变量 `SUB2SB_API_KEY`。未设置或值为空时，API 不要求密钥，服务保持公开访问；设置后，受保护的 API 路由需要有效密钥。首页仍可公开打开。
 
-受保护路由包括 `GET /api`、`POST /api`、`GET /api/options`、`GET /sub`、`GET /api/sub` 和 `/api/subscriptions` 管理接口；本地网页版和 Docker 另有 `POST /fetch`。公开短地址 `GET /s/<id>` 不要求 API Key。密钥支持以下三种方式，优先使用请求头：
+受保护路由包括 `GET /api`、`POST /api`、`GET /api/options`、`GET /sub`、`GET /api/sub` 和 `/api/subscriptions` 管理接口；本地网页版和 Docker 另有 `POST /fetch`。公开短地址 `GET /s/<id>` 凭链接中的令牌访问，不要求 API Key。管理密钥支持以下方式，优先使用请求头：
 
 - `Authorization: Bearer <密钥>`（推荐）
 - `X-API-Key: <密钥>`
-- 查询参数 `api_key=<密钥>`（仅在客户端无法添加请求头时使用）
+- 网页会话 cookie：在网页顶栏登录时用密钥调用 `POST /api/session` 换取（HttpOnly、30 天有效），之后的管理操作凭 cookie 完成
 
-### 网页表单
+查询参数 `?api_key=` 已停用，不再接受；不要把密钥写进 URL。客户端长期拉取请使用已保存方案的 `/s/<id>` 短链接（见“保存订阅组合与短链接”）。
 
-打开部署首页，在“API 访问密钥”输入框填写服务端配置的密钥，再执行转换或刷新基础配置选项。网页会自动以 `Authorization: Bearer` 请求头发送密钥；密钥不会保存在浏览器中。未启用服务端密钥时无需填写。
+### 网页登录
+
+打开部署首页，点击右上角的“登录”，填写服务端配置的密钥。网页会用密钥换取会话 cookie，后续管理操作自动凭 cookie 完成；密钥本身不会保存在浏览器中。未启用服务端密钥时无需登录。
 
 ### curl 调用 API
 
@@ -310,13 +321,7 @@ curl --get --fail-with-body \
   -o sing-box.json
 ```
 
-若客户端支持自定义请求头，设置 `Authorization: Bearer <密钥>` 或 `X-API-Key: <密钥>`。若客户端**不支持请求头**，可将 `api_key=<URL编码后的密钥>` 放入转换服务 URL，例如：
-
-```text
-https://<项目域名>/sub?url=<URL编码后的原订阅>&template=phone&api_key=<URL编码后的密钥>
-```
-
-查询参数认证会使密钥暴露在 URL、客户端历史记录及可能的访问日志中；只在客户端不支持请求头时使用，不要公开分享包含密钥的完整 URL。订阅原地址也必须整体 URL 编码。
+若客户端支持自定义请求头，设置 `Authorization: Bearer <密钥>` 或 `X-API-Key: <密钥>`。若客户端**不支持请求头**，不要把密钥放进 URL（`?api_key=` 已停用）；请改用网页中保存方案生成的 `/s/<id>` 短链接拉取，短链接凭链接内的令牌访问、无需密钥。订阅原地址必须整体 URL 编码。
 
 部署后：
 
@@ -324,6 +329,7 @@ https://<项目域名>/sub?url=<URL编码后的原订阅>&template=phone&api_key
 |------|------|
 | `https://<worker>/` | 网页转换界面（选平台模板 / 上传自定义模板） |
 | `https://<worker>/sub?url=...&template=phone` | 客户端远程配置 |
+| `https://<worker>/s/<id>` | 已保存方案的拉取地址（凭链接令牌，客户端长期使用） |
 | `https://<worker>/api` | API 说明（JSON） |
 
 ## HTTP API 使用方法
@@ -338,22 +344,27 @@ curl https://<项目名>.vercel.app/api
 
 ### 模板与平台对应关系
 
-| 用途 | 短名（推荐写在 URL 里） | 模板文件 |
-|------|-------------------------|----------|
-| 手机 / 官方客户端（SFA、SFI 等） | `phone` | `config_phone.json` |
-| OpenWrt / 旁路由 | `openwrt` | `config_openwrt.json` |
-| Momo | `momo` | `momo.json` |
+| 用途 | 短名（推荐写在 URL 里） | 模板文件 | 格式 |
+|------|-------------------------|----------|------|
+| 手机 / 官方客户端（SFA、SFI 等） | `phone` | `config_phone.json` | sing-box |
+| Linux / 桌面 / 服务器 | `linux` | `config_linux.json` | sing-box |
+| Windows | `windows` | `config_windows.json` | sing-box |
+| Momo | `momo` | `momo.json` | sing-box |
+| Mihomo（节点内联） | `mihomo` | `mihomo.yaml` | mihomo |
+| Mihomo 多订阅 | `mihomo-sub` | `mihomo_sub.yaml` | mihomo |
 
 `template` 参数可写短名或完整文件名；省略时默认 `phone`。
 
+其中 `mihomo-sub` 是多订阅形态：它只能通过已保存方案使用（一次性 `POST /api`、`GET /sub` 与命令行会明确报错）。经方案短链接 `/s/<id>` 拉取时，返回的 mihomo 配置里每个 `proxy-providers` 的地址都指向部署端自己的 `/s/<id>/provider/<序号>`；客户端拉取 provider 时，部署端才实时回源对应的源订阅并只返回节点部分。源订阅地址只保存在部署端，不会出现在客户端配置中。
+
 ### 远程订阅转换（GET /sub）——客户端直接使用
 
-把**原订阅链接**交给已部署的本项目，在线转换成 sing-box JSON。返回体是**纯配置 JSON**（不是 `{config, node_count}` 包装），可直接作为客户端的远程配置 / 订阅地址。
+把**原订阅链接**交给已部署的本项目，在线转换。sing-box 模板返回**纯配置 JSON**、mihomo 模板返回**纯配置 YAML**（不是 `{config, node_count}` 包装），可直接作为客户端的远程配置 / 订阅地址。
 
 **链接格式：**
 
 ```text
-https://<项目名>.vercel.app/sub?url=<URL编码后的原订阅>&template=<phone|openwrt|momo>
+https://<项目名>.vercel.app/sub?url=<URL编码后的原订阅>&template=<phone|linux|windows|momo|mihomo>
 ```
 
 也支持 `/api/sub`（与 `/sub` 等价；Vercel 上 `/sub` 会重写到 `/api/sub`）。
@@ -362,8 +373,8 @@ https://<项目名>.vercel.app/sub?url=<URL编码后的原订阅>&template=<phon
 |------|------|------|
 | `url` | 是 | 原订阅 HTTP(S) 链接；可出现多次 |
 | `urls` | 否 | 多个链接，逗号分隔 |
-| `template` | 否 | `phone` / `openwrt` / `momo`（默认 `phone`） |
-| `api_key` | 视配置 | 若设置了环境变量 `SUB2SB_API_KEY` 则必填 |
+| `template` | 否 | `phone` / `linux` / `windows` / `momo` / `mihomo`（默认 `phone`；`mihomo-sub` 不支持直链，需保存为方案） |
+| 认证 | 视配置 | 若设置了环境变量 `SUB2SB_API_KEY`，需以请求头携带密钥（`?api_key=` 已停用）；客户端长期拉取建议改用 `/s/<id>` 短链接 |
 
 **示例：**
 
@@ -372,26 +383,30 @@ https://<项目名>.vercel.app/sub?url=<URL编码后的原订阅>&template=<phon
 curl -o sing-box.json \
   'https://<项目名>.vercel.app/sub?url=https%3A%2F%2Fexample.com%2Fsubscribe&template=phone'
 
-# OpenWrt 模板
-curl -o sing-box-openwrt.json \
-  'https://<项目名>.vercel.app/sub?url=https%3A%2F%2Fexample.com%2Fsubscribe&template=openwrt'
+# Linux 模板
+curl -o sing-box-linux.json \
+  'https://<项目名>.vercel.app/sub?url=https%3A%2F%2Fexample.com%2Fsubscribe&template=linux'
 
 # Momo 模板
 curl -o sing-box-momo.json \
   'https://<项目名>.vercel.app/sub?url=https%3A%2F%2Fexample.com%2Fsubscribe&template=momo'
+
+# Mihomo 模板（返回 YAML）
+curl -o mihomo.yaml \
+  'https://<项目名>.vercel.app/sub?url=https%3A%2F%2Fexample.com%2Fsubscribe&template=mihomo'
 ```
 
 **在 sing-box 客户端里使用：**
 
 1. 将上面的完整 URL（含 `url` 与 `template`）复制。
 2. 在 SFA / SFI / Hiddify / NekoBox 等中添加**远程配置**或**订阅**，粘贴该链接。
-3. 客户端定时请求该地址，即可自动拿到转换后的 sing-box JSON。
+3. 客户端定时请求该地址，即可自动拿到转换后的配置。
 
 注意：原订阅地址必须整体做 **URL 编码**。启用 API Key 后，客户端需要按“API Key 使用方法”一节携带密钥。
 
 ### 保存订阅组合与短链接
 
-在网页输入多条订阅链接或选择多份 YAML/TXT 文件，填写组合名称和可选的节点筛选条件，点击“保存并生成短链接”。每次访问短链接都会重新拉取远程来源并返回纯 sing-box JSON；单条来源更新后无需重新生成短链接。名称筛选忽略大小写，包含词按任一命中保留，排除词优先。
+在网页输入多条订阅链接或选择多份 YAML/TXT 文件，填写组合名称和可选的节点筛选条件，点击“保存并生成短链接”。每次访问短链接都会重新拉取远程来源并返回按方案模板生成的配置（sing-box JSON 或 mihomo YAML）；单条来源更新后无需重新生成短链接。名称筛选忽略大小写，包含词按任一命中保留，排除词优先。短链接中的 `<id>` 是 24 字符随机令牌，它本身就是拉取凭证；怀疑泄露时可用下文的重置令牌接口换新，旧链接立即失效。
 
 管理接口必须配置 `SUB2SB_API_KEY`，并按部署方式配置持久存储：Docker Compose 使用自动创建的 SQLite 命名卷；Vercel 使用 `UPSTASH_REDIS_REST_URL` 和 `UPSTASH_REDIS_REST_TOKEN`；Cloudflare Workers 绑定 KV namespace `SUBSCRIPTIONS`。未配置持久存储时管理接口会返回 `503`，不会创建易失短链接。
 
@@ -448,7 +463,7 @@ curl --fail-with-body -sS -X DELETE "$BASE_URL/api/subscriptions/$PROFILE_ID" \
 | `/s/<id>` 返回 `503` | 检查 Vercel Upstash 凭据或 Workers `SUBSCRIPTIONS` binding；也确认当前域名对应的部署环境已经配置存储 |
 | `/s/<id>` 返回 `500` | 检查平台函数日志，通常是未预期的存储或转换异常 |
 
-管理路由：`GET /api/subscriptions` 列表、`POST /api/subscriptions` 新建、`GET /api/subscriptions/<id>` 读取详情、`PATCH /api/subscriptions/<id>` 修改、`DELETE /api/subscriptions/<id>` 删除。公开客户端地址为 `GET /s/<id>`，返回可远程加载的 sing-box JSON，不需要管理密钥。
+管理路由：`GET /api/subscriptions` 列表、`POST /api/subscriptions` 新建、`GET /api/subscriptions/<id>` 读取详情、`PATCH /api/subscriptions/<id>` 修改、`DELETE /api/subscriptions/<id>` 删除、`POST /api/subscriptions/<id>/reset-token` 重置令牌（返回新的 `/s/` 链接，旧链接立即失效）。公开客户端地址为 `GET /s/<id>`，返回按方案模板生成的可远程加载配置（sing-box JSON 或 mihomo YAML），凭链接令牌访问、不需要管理密钥。
 
 创建请求示例：
 
@@ -522,7 +537,7 @@ curl -X POST 'https://<项目名>.vercel.app/api' \
 
 ### 使用自定义制作配置
 
-网页选择 **自定义制作配置** 后，可从 iPhone、OpenWrt 或 Momo 配置开始制作。界面采用横向表单布局；未开放的配置部分保持所选基础配置默认值。国内和国际 DNS 均可直接点击选中或取消，每类最多选择两项；提供阿里云、腾讯 DNSPod、114DNS、Cloudflare、Google Public DNS、Quad9 等主流公共 DNS 及 DoH、DoT、DoQ、DoH3、UDP 等类型，也可直接点击添加自定义 DNS。已选择的 DNS 会显示在下方，可逐项移除；配置中的本地、Hosts 和 FakeIP DNS 作为内部依赖保留，不单独提供选择。
+网页选择 **自定义制作配置** 后，可从 iPhone、Linux、Windows 或 Momo 配置开始制作。界面采用横向表单布局；未开放的配置部分保持所选基础配置默认值。国内和国际 DNS 均可直接点击选中或取消，每类最多选择两项；提供阿里云、腾讯 DNSPod、114DNS、Cloudflare、Google Public DNS、Quad9 等主流公共 DNS 及 DoH、DoT、DoQ、DoH3、UDP 等类型，也可直接点击添加自定义 DNS。已选择的 DNS 会显示在下方，可逐项移除；配置中的本地、Hosts 和 FakeIP DNS 作为内部依赖保留，不单独提供选择。
 
 应用分流和规则集都在“匹配规则与顺序”中选择：名称对应具体应用分流，初始出站可选地区、手动/自动组或直连；自定义应用名称会生成对应的 selector 组，所选出站作为该应用组的默认首选。规则集链接可在同一区域展开添加，名称和链接均可自定义，并选择 sing-box `binary` 或 `source` 格式。创建规则的表单与规则列表采用统一的字体和控件样式，添加后可上下移动或删除；未改动的模板默认出站保持原样。
 
@@ -577,7 +592,7 @@ curl -X POST 'https://<项目名>.vercel.app/api' \
 - `502`：远程订阅服务器不可访问、返回非成功状态或响应无效。
 - `500`：转换期间发生未预期错误。
 - 远程订阅只允许公网 HTTP(S) 地址；`GET /sub` 每次最多 **10 条**，且每个重定向目标都会重新校验。
-- `POST /api` 可直接传订阅正文（`content`），也可传 `url` / `urls` 由服务端代为下载后转换。`GET /sub` 专供客户端远程配置，返回纯 sing-box JSON。
+- `POST /api` 可直接传订阅正文（`content`），也可传 `url` / `urls` 由服务端代为下载后转换。`GET /sub` 专供客户端远程配置，返回纯配置（sing-box JSON 或 mihomo YAML）。
 
 ## 本地命令行
 
@@ -611,9 +626,19 @@ python3 sub2singbox.py 'https://example.com/subscribe' \
 
 ```sh
 python3 sub2singbox.py ./subscription.yaml \
-  -c templates/config_openwrt.json \
-  -o ./sing-box-openwrt.json
+  -c templates/config_linux.json \
+  -o ./sing-box-linux.json
 ```
+
+输出 mihomo YAML（使用内置 mihomo 模板，`-c` 也可指向自己的 YAML 模板）：
+
+```sh
+python3 sub2singbox.py 'https://example.com/subscribe' \
+  --format mihomo \
+  -o ./mihomo.yaml
+```
+
+`mihomo-sub` 多订阅模板依赖部署端的 provider 端点，命令行会明确报错；请部署后保存为方案使用。
 
 也可以一次传入多个链接或文件；使用非交互命令行参数时，`-c/--config` 模板参数必填，`-o/--output` 可选。不指定输出路径时，输出到第一个本地输入文件所在目录；如果输入全是链接，则输出到当前目录。
 
@@ -629,27 +654,27 @@ python3 sub2singbox.py ./subscription.yaml \
 
 ## 网页版
 
-网页版提供两种直接转换方式和一个订阅管理页：
+网页版共五页：**转换、订阅管理、配置方案、短链接、设置**，共用同一顶栏（登录状态、主题、语言切换）。转换页提供两种直接转换方式：
 
 1. 粘贴订阅内容，或一次选择多个本地 YAML / TXT 文件，每份文件会分别解析后合并转换。
 2. 输入一条或多条远程 HTTP(S) 订阅链接（每行一条），由服务端下载并合并转换。
 
-两种方式都可以选择手机、OpenWrt 或 Momo 内置模板（文件整理在 `templates/` 目录），也可以上传自定义 sing-box JSON 模板；页面会检查 JSON 根节点及 `outbounds` 必要项，通过校验后才允许转换。下载结果为转换后的 sing-box JSON。远程下载仅允许公网 HTTP(S) 地址，单次下载最大 2 MiB，并会检查重定向目标。Vercel 部署时首页由 `public/index.html` 提供，页面输入（含远程链接）统一提交至 `/api`。
+两种方式都可以选择六个内置模板（sing-box 的手机、Linux、Windows、Momo 与 mihomo 的内联版、多订阅版，文件整理在 `templates/` 目录），也可以上传自定义 sing-box JSON 模板；页面会检查 JSON 根节点及 `outbounds` 必要项，通过校验后才允许转换。下载结果按所选模板格式为 sing-box JSON 或 mihomo YAML。远程下载仅允许公网 HTTP(S) 地址，单次下载最大 2 MiB，并会检查重定向目标。Vercel 部署时首页由 `public/index.html` 提供，页面输入（含远程链接）统一提交至 `/api`。
 
 ### 管理机场订阅与生成组合
 
 切换到“订阅管理”后，左侧填写订阅名称和远程地址，点击“添加订阅”保存为单个机场订阅；右侧勾选一个或多个已添加的订阅。管理页下方还提供查看、编辑和删除已保存项目的列表。
 
 - **带入远程订阅链接**：将勾选项目中的 URL 合并并去重，填入“远程订阅链接”页。检查模板和筛选选项后，点击“转换并下载 JSON”生成配置文件。
-- **生成组合订阅链接**：填写组合名称后保存所选订阅，生成稳定的 `/s/<id>` 短链接。客户端访问时会重新拉取组合中的来源并返回 sing-box JSON。
+- **生成组合订阅链接**：填写组合名称后保存所选订阅，生成稳定的 `/s/<id>` 短链接。客户端访问时会重新拉取组合中的来源并返回按方案模板生成的配置。
 
 订阅管理需要配置 `SUB2SB_API_KEY` 和对应部署方式的持久化存储。详细设置见“保存订阅组合与短链接”。
 
 要生成 sing-box 可远程使用的订阅地址，切换到“远程订阅链接”输入方式，每行填写一条上游订阅 URL，选择内置模板，然后点击“生成远程订阅链接”并复制结果到客户端的远程配置 / 订阅入口。生成的地址指向当前部署域名下的 `/sub`，不需要 Redis、KV 等持久化存储；客户端每次拉取时，服务端会重新下载上游订阅并转换。直链目前仅支持内置模板，且不能应用节点名称筛选；需要筛选、自定义模板，或从粘贴内容生成稳定地址时，请使用下方的“保存并生成短链接”，该功能需要配置 API Key 和持久化存储。
 
-若填写了 API Key，生成的直链会把密钥放入 `api_key` 查询参数，以便不支持自定义请求头的客户端访问。完整 URL 会包含密钥，请勿公开分享；查询参数认证也可能出现在客户端历史记录或服务端访问日志中。
+生成的直链不再携带 API Key：部署未启用鉴权时可直接使用；启用鉴权后客户端无法凭直链拉取（`?api_key=` 已停用），请改用“保存并生成短链接”得到的 `/s/<id>` 地址。
 
-可填写节点名称包含/排除关键词（每行一项，忽略大小写）；包含条件按“任一匹配”处理，排除条件优先。填写组合名称后可保存当前来源、模板和筛选条件，生成稳定的 `/s/<id>` 短链接。客户端访问短链接时会重新拉取来源并输出纯 sing-box JSON。管理界面支持查看、编辑和删除保存项。
+可填写节点名称包含/排除关键词（每行一项，忽略大小写）；包含条件按“任一匹配”处理，排除条件优先。填写组合名称后可保存当前来源、模板和筛选条件，生成稳定的 `/s/<id>` 短链接。客户端访问短链接时会重新拉取来源并输出按模板生成的纯配置。管理界面支持查看、编辑、删除保存项及重置令牌。
 
 证书验证策略可按节点类型选择“保持不变”“验证”或“跳过验证”，支持 VLESS、VMess、Trojan、Hysteria、Hysteria2、TUIC 和 AnyTLS。普通转换和保存订阅组合时，该策略会应用到远程订阅或本地上传 YAML 转换后对应节点的 `tls.insecure`；“验证”设为 `false`，“跳过验证”设为 `true`，未选择的类型保持来源原值。它不影响服务端下载远程订阅 URL 时对上游 HTTPS 服务器证书的校验；单独生成 `/sub` 远程直链也不应用页面上的节点筛选策略。
 
@@ -743,4 +768,4 @@ python3 web_server.py --host 0.0.0.0 --port 8080
 SUB2SB_API_KEY='替换为强随机密钥' python3 web_server.py
 ```
 
-Docker Compose 会把当前 shell 中导出的 `SUB2SB_API_KEY` 传给容器；直接运行 Docker 镜像时使用 `-e SUB2SB_API_KEY="$SUB2SB_API_KEY"`。启用后，网页首页仍可打开，在页面的“API 访问密钥”栏输入密钥；调用 API 的客户端使用 `Authorization: Bearer <密钥>` 或 `X-API-Key: <密钥>` 请求头。密钥未设置时仍是公开访问，因此不要直接把未保护的服务暴露到公网；公网部署还应使用 HTTPS、访问控制和适当的用量限制。
+Docker Compose 会把当前 shell 中导出的 `SUB2SB_API_KEY` 传给容器；直接运行 Docker 镜像时使用 `-e SUB2SB_API_KEY="$SUB2SB_API_KEY"`。启用后，网页首页仍可打开，点击右上角“登录”并输入密钥（换取会话 cookie）；调用 API 的客户端使用 `Authorization: Bearer <密钥>` 或 `X-API-Key: <密钥>` 请求头。密钥未设置时仍是公开访问，因此不要直接把未保护的服务暴露到公网；公网部署还应使用 HTTPS、访问控制和适当的用量限制。

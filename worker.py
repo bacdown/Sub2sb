@@ -57,7 +57,7 @@ from subscription_utils import (  # noqa: E402
     validate_public_url_syntax,
 )
 
-# 模板注册表是单一事实源（见 template_registry.py），含 openwrt 弃用别名
+# 模板注册表是单一事实源（见 template_registry.py）
 from template_registry import (  # noqa: E402
     alias_file_map as _alias_file_map,
     resolve_template_file as _resolve_template_file,
@@ -812,7 +812,7 @@ class Default(WorkerEntrypoint):
                     "query": {
                         "url": "原订阅链接（必填）",
                         "urls": "多个订阅，逗号分隔（可选）",
-                        "template": "phone | linux | windows | momo | mihomo | mihomo-sub（默认 phone；openwrt 为 linux 的弃用别名；mihomo-sub 需先保存为方案、再经 /s/{id} 拉取）",
+                        "template": "phone | linux | windows | momo | mihomo | mihomo-sub（默认 phone；mihomo-sub 需先保存为方案、再经 /s/{id} 拉取）",
                         "auth": "管理接口需请求头 Bearer / X-API-Key 或 UI 会话 cookie（POST /api/session 换取）；?api_key= 查询参数已停用。客户端拉取请使用已保存方案的 /s/{id} 令牌链接",
                     },
                     "example": "/sub?url=https%3A%2F%2Fexample.com%2Fsubscribe&template=phone",

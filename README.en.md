@@ -2,7 +2,7 @@
 
 **Language:** [中文](README.md) · [English](README.en.md)
 
-Convert Clash YAML, Base64 subscriptions, or common proxy URIs into sing-box JSON. Supports multiple files/subscriptions, node-name filtering, saved subscription bundles, short remote links, a local web UI, Docker, Vercel, Cloudflare Workers, and command-line usage.
+Convert Clash YAML, Base64 subscriptions, or common proxy URIs into sing-box JSON or mihomo YAML. Supports multiple files/subscriptions, node-name filtering, saved subscription bundles, short remote links, a local web UI, Docker, Vercel, Cloudflare Workers, and command-line usage.
 
 ## Contents
 
@@ -33,7 +33,8 @@ See the [GitHub Wiki](https://github.com/bacdown/Sub2sb/wiki) for additional usa
 - URIs: `vmess://`, `vless://`, `trojan://`, `ss://`, `hysteria2://` / `hy2://`, `hysteria://`, `tuic://`, `anytls://`
 - Clash node types: Shadowsocks (including obfs / v2ray-plugin / shadow-tls), VMess, VLESS (including Reality), Trojan, Hysteria2, Hysteria v1, TUIC, AnyTLS, HTTP, and SOCKS5
 - Hysteria2 port hopping (`ports` / `mport`), bandwidth, `alpn: h3`, and `disable_chrome_parrot`
-- Parsed nodes can be inserted into sing-box JSON templates and policy groups
+- Parsed nodes can be inserted into sing-box JSON templates or mihomo YAML templates and policy groups
+- mihomo output comes in two shapes: inline (nodes written into the configuration) and multi-subscription (`proxy-providers`; only usable through a saved profile's short link, with the deployment fetching sources live on each pull)
 
 Unsupported nodes are skipped. Conversion fails if no usable nodes can be parsed.
 
@@ -46,13 +47,15 @@ Unsupported nodes are skipped. Conversion fails if no usable nodes can be parsed
 - Added `GET /sub` remote subscription conversion for Vercel and Cloudflare Workers.
 - Workers validate every redirect and subscription size during remote requests.
 - Vercel and Workers share subscription URL validation and parameter handling; failed remote downloads return `502`, oversized content returns `413`.
+- Added two mihomo templates (`mihomo` inline and `mihomo-sub` multi-subscription); in the multi-subscription shape the deployment fetches sources live per provider, and source URLs never enter the client configuration.
+- Authentication is now layered: client pulls use `/s/<token>` short links, management uses a header key or a web session cookie; the `?api_key=` query parameter has been discontinued.
 
 ## Deployment overview
 
 | Method | Use case | Details |
 | --- | --- | --- |
+| Cloudflare Workers | Edge deployment and remote subscriptions (primary deployment for this project) | [Deploy to Cloudflare Workers](#deploy-to-cloudflare-workers) |
 | Vercel | Public web and API | [Deploy to Vercel](#deploy-to-vercel) |
-| Cloudflare Workers | Edge deployment and remote subscriptions | [Deploy to Cloudflare Workers](#deploy-to-cloudflare-workers) |
 | Docker Compose | Self-hosting, router, or LAN deployment | [Docker Compose](#docker-compose) |
 | Local | Development or LAN access | [Local web](#local-web) |
 
@@ -104,6 +107,8 @@ The public `/s/<id>` endpoint does not require an API key.
 
 The Python Workers entry point is `worker.py`. Use Python 3.11+ for the Worker development toolchain.
 
+This repository is connected to Cloudflare Workers Builds: pushing to `main` builds and publishes automatically. The pywrangler steps below are for manual deployment or for deploying from your own repository.
+
 ```sh
 uv sync --group dev --python 3.11
 uv run --python 3.11 pywrangler login
@@ -150,11 +155,14 @@ For production and preview environments, use separate KV namespaces when possibl
 
 ### Client remote configuration
 
-| template | Use case |
-| --- | --- |
-| `phone` | Phone / SFA / SFI |
-| `openwrt` | OpenWrt / router |
-| `momo` | Momo |
+| template | Format | Use case |
+| --- | --- | --- |
+| `phone` | sing-box | Phone / SFA / SFI |
+| `linux` | sing-box | Linux / desktop / server |
+| `windows` | sing-box | Windows |
+| `momo` | sing-box | Momo |
+| `mihomo` | mihomo | Mihomo-core clients (inline nodes) |
+| `mihomo-sub` | mihomo | Multi-subscription; only via a saved profile's `/s/<id>` link |
 
 Example:
 
@@ -180,11 +188,11 @@ Alternative:
 X-API-Key: <API_KEY>
 ```
 
-Query-string authentication is also supported where a client cannot set headers, but it may expose the secret in URLs and logs.
+Query-string authentication (`?api_key=`) has been discontinued and is no longer accepted; never put the key in a URL. The web UI instead exchanges the key for a session cookie via `POST /api/session` (HttpOnly, 30 days). For long-lived client pulls, use a saved profile's `/s/<id>` short link, which authenticates with the token inside the link.
 
 ### Web form
 
-Enter the API key in the **Source** card on the conversion page. It is sent only with requests and is not stored in the browser.
+Click **Log in** in the top bar of the home page and enter the configured API key. The UI exchanges it for a session cookie and uses the cookie for management requests; the key itself is not stored in the browser.
 
 ### curl
 
@@ -207,28 +215,35 @@ curl https://<project>.vercel.app/api
 
 ### Template mapping
 
-| Purpose | Short name | Template |
-| --- | --- | --- |
-| Phone / official clients | `phone` | `config_phone.json` |
-| OpenWrt / router | `openwrt` | `config_openwrt.json` |
-| Momo | `momo` | `momo.json` |
+| Purpose | Short name | Template | Format |
+| --- | --- | --- | --- |
+| Phone / official clients | `phone` | `config_phone.json` | sing-box |
+| Linux / desktop / server | `linux` | `config_linux.json` | sing-box |
+| Windows | `windows` | `config_windows.json` | sing-box |
+| Momo | `momo` | `momo.json` | sing-box |
+| Mihomo (inline nodes) | `mihomo` | `mihomo.yaml` | mihomo |
+| Mihomo multi-subscription | `mihomo-sub` | `mihomo_sub.yaml` | mihomo |
+
+The `mihomo-sub` template is the multi-subscription shape and can only be used through a saved profile (one-shot `POST /api`, `GET /sub`, and the CLI reject it with an explicit error). When a client pulls the profile's `/s/<id>` link, each `proxy-providers` entry in the returned mihomo configuration points back at the deployment's own `/s/<id>/provider/<n>` endpoint; the deployment fetches the corresponding source subscription live at that moment and returns only its nodes. Source URLs are stored only on the deployment and never appear in the client configuration.
 
 ### Remote subscription conversion (GET /sub)
 
 ```text
-https://<project>.vercel.app/sub?url=<encoded-subscription>&template=<phone|openwrt|momo>
+https://<project>.vercel.app/sub?url=<encoded-subscription>&template=<phone|linux|windows|momo|mihomo>
 ```
+
+Returns the raw configuration (JSON for sing-box templates, YAML for `mihomo`), ready to import into a client.
 
 | Parameter | Required | Description |
 | --- | --- | --- |
 | `url` | Yes | Original HTTP(S) subscription URL; may appear multiple times |
 | `urls` | No | Multiple URLs, comma-separated |
-| `template` | No | `phone` / `openwrt` / `momo`; defaults to `phone` |
-| `api_key` | Conditional | Required when `SUB2SB_API_KEY` is configured |
+| `template` | No | `phone` / `linux` / `windows` / `momo` / `mihomo`; defaults to `phone` (`mihomo-sub` is not supported on this endpoint; save a profile instead) |
+| Authentication | Conditional | When `SUB2SB_API_KEY` is configured, send the key in a header (`?api_key=` has been discontinued); for long-lived client pulls prefer an `/s/<id>` short link |
 
 ### Save subscription bundles and short links
 
-The web UI can save multiple subscription URLs or uploaded files as a reusable bundle. A short link reloads the remote sources and returns pure sing-box JSON.
+The web UI can save multiple subscription URLs or uploaded files as a reusable bundle. A short link reloads the remote sources on every pull and returns the configuration generated from the profile's template (sing-box JSON or mihomo YAML). The `<id>` in the link is a 24-character random token that acts as the pull credential; if it may have leaked, call `POST /api/subscriptions/<id>/reset-token` to issue a new link — the old one stops working immediately.
 
 Management APIs require `SUB2SB_API_KEY` and persistent storage:
 
@@ -287,9 +302,19 @@ Local file:
 
 ```sh
 python3 sub2singbox.py ./subscription.yaml \
-  -c templates/config_openwrt.json \
-  -o ./sing-box-openwrt.json
+  -c templates/config_linux.json \
+  -o ./sing-box-linux.json
 ```
+
+Mihomo YAML output (built-in mihomo template; `-c` may point to your own YAML template):
+
+```sh
+python3 sub2singbox.py 'https://example.com/subscribe' \
+  --format mihomo \
+  -o ./mihomo.yaml
+```
+
+The `mihomo-sub` multi-subscription template depends on deployment-side provider endpoints, so the CLI rejects it with an explicit error; deploy and save it as a profile instead.
 
 Multiple URLs or files are supported. Use `-c/--config` to select a template and `-o/--output` to choose the output path.
 
@@ -297,11 +322,13 @@ Multiple URLs or files are supported. Use `-c/--config` to select a template and
 
 The web UI is organized into five main areas:
 
-1. **Subscription Converter** — Add sources, select a template, process nodes, configure advanced options, and generate sing-box JSON.
+1. **Subscription Converter** — Add sources, select a template, process nodes, configure advanced options, and generate the configuration (sing-box JSON or mihomo YAML).
 2. **Subscription Manager** — Save provider subscriptions and create combined sources.
 3. **Configuration Profiles** — Save reusable subscription/template/filter combinations.
-4. **Short Links** — Manage saved remote sing-box configuration URLs.
-5. **Settings** — Select light/dark/system theme and manage the current session API key.
+4. **Short Links** — Manage saved remote configuration URLs.
+5. **Settings** — Select light/dark/system theme and language.
+
+All five pages share one top bar with the sign-in state, theme, and language controls.
 
 ### Source
 
@@ -309,7 +336,7 @@ Add a subscription URL, upload YAML/TXT/JSON files, or paste configuration. Mult
 
 ### Conversion Profile
 
-Choose the iPhone, OpenWrt, or Momo built-in template, or upload a custom sing-box JSON template.
+Choose one of the six built-in templates — sing-box: iPhone, Linux, Windows, Momo; mihomo: inline or multi-subscription — or upload a custom sing-box JSON template. Template cards are grouped by format with a format badge; selecting a mihomo template switches the preview to YAML.
 
 ### Node Processing
 
@@ -338,7 +365,7 @@ The **Configuration Profiles** page saves the current source, template, and filt
 
 ### Short links
 
-The **Short Links** page manages saved remote sing-box configuration endpoints. Creating and editing management records requires API authentication and persistent storage.
+The **Short Links** page manages saved remote configuration endpoints. Creating and editing management records requires API authentication and persistent storage. Each profile row also offers **Reset token**, which replaces the `/s/<id>` link and invalidates the old one.
 
 ### Language switcher
 
