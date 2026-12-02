@@ -41,12 +41,14 @@ if str(ROOT) not in sys.path:
 
 
 from converter import convert_contents  # noqa: E402
+from mihomo_options import apply_mihomo_options, get_mihomo_options  # noqa: E402
 from sub2mihomo import (  # noqa: E402
     PROVIDER_TEMPLATE_ID,
     build_provider_config,
     convert_content_to_provider_yaml,
     convert_contents_to_mihomo_text,
     dump_mihomo_yaml,
+    load_custom_template_yaml as _load_custom_template_yaml,
 )
 from sub2singbox import normalize_certificate_policies  # noqa: E402
 from template_options import apply_template_options, get_template_options  # noqa: E402
@@ -395,6 +397,12 @@ def _validate_profile(payload: dict) -> dict:
         _load_custom_template(payload["template_json"])
         if payload.get("template_options") is not None:
             raise ValueError("自定义模板不能与 template_options 同时使用")
+    if payload.get("template_yaml") is not None:
+        _load_custom_template_yaml(payload["template_yaml"])
+        if payload.get("template_json") is not None:
+            raise ValueError("自定义模板只能提供一种：template_json 或 template_yaml")
+        if payload.get("template_options") is not None:
+            raise ValueError("自定义模板不能与 template_options 同时使用")
     if payload.get("template_options") is not None and not isinstance(
         payload["template_options"], dict
     ):
@@ -406,7 +414,7 @@ def _validate_profile(payload: dict) -> dict:
         "template": template_name.strip(),
         "node_filter": normalized_filter,
     }
-    for key in ("template_json", "template_options"):
+    for key in ("template_json", "template_yaml", "template_options"):
         if payload.get(key) is not None:
             result[key] = payload[key]
     return result
@@ -502,23 +510,10 @@ class Default(WorkerEntrypoint):
                 template_name = (query.get("template") or [DEFAULT_TEMPLATE])[0]
                 template = await _load_template(self.env, template_name)
                 if _template_format(template_name) == "mihomo":
-                    # template_options 是 sing-box 模板概念；mihomo 模板
-                    # 只回格式与分组名，保持响应外形与 sing-box 版一致
-                    return _json_response(
-                        200,
-                        {
-                            "format": "mihomo",
-                            "template": _resolve_template_name(template_name),
-                            "groups": [
-                                item.get("name")
-                                for item in template.get("proxy-groups", [])
-                                if isinstance(item, dict)
-                            ],
-                            "dns_servers": [],
-                            "rule_sets": [],
-                            "matching_rules": [],
-                        },
-                    )
+                    options = get_mihomo_options(template)
+                    options["format"] = "mihomo"
+                    options["template"] = _resolve_template_name(template_name)
+                    return _json_response(200, options)
                 options = get_template_options(template)
                 options["format"] = "singbox"
                 options["template"] = _resolve_template_name(template_name)
@@ -602,6 +597,14 @@ class Default(WorkerEntrypoint):
             "source_type": source,
             "source_count": len(profile[source]),
             "template": profile.get("template", DEFAULT_TEMPLATE),
+            "custom_template_format": (
+                "yaml"
+                if "template_yaml" in profile
+                else "json"
+                if "template_json" in profile
+                else None
+            ),
+            "has_template_options": "template_options" in profile,
             "node_filter": profile.get("node_filter", {}),
             "created_at": profile["created_at"],
             "updated_at": profile["updated_at"],
@@ -700,13 +703,18 @@ class Default(WorkerEntrypoint):
             return _json_response(404, {"error": "订阅配置不存在"})
         template_id = None
         template_format = "singbox"
-        if "template_json" not in profile:
+        has_custom_template = (
+            "template_json" in profile or "template_yaml" in profile
+        )
+        if not has_custom_template:
             template_id = _resolve_template_id(
                 profile.get("template", DEFAULT_TEMPLATE)
             )
             template_format = _template_format(
                 profile.get("template", DEFAULT_TEMPLATE)
             )
+        elif "template_yaml" in profile:
+            template_format = "mihomo"
         if template_id == PROVIDER_TEMPLATE_ID:
             # proxy-providers 形态：provider 地址指向本服务的按来源端点
             # /s/{id}/provider/{n}，源订阅地址只留在方案记录里、不进
@@ -716,6 +724,10 @@ class Default(WorkerEntrypoint):
             template = await _load_template(
                 self.env, profile.get("template", DEFAULT_TEMPLATE)
             )
+            if profile.get("template_options") is not None:
+                template = apply_mihomo_options(
+                    template, profile["template_options"]
+                )
             endpoint_urls = [
                 f"{origin}/s/{profile_id}/provider/{index}"
                 for index in range(1, len(profile["urls"]) + 1)
@@ -733,12 +745,17 @@ class Default(WorkerEntrypoint):
         template = (
             _load_custom_template(profile["template_json"])
             if "template_json" in profile
+            else _load_custom_template_yaml(profile["template_yaml"])
+            if "template_yaml" in profile
             else await _load_template(self.env, profile.get("template", DEFAULT_TEMPLATE))
         )
-        if "template_json" not in profile and profile.get("template_options") is not None:
+        if not has_custom_template and profile.get("template_options") is not None:
             if template_format == "mihomo":
-                raise ValueError("mihomo 模板不支持 template_options")
-            template = apply_template_options(template, profile["template_options"])
+                template = apply_mihomo_options(
+                    template, profile["template_options"]
+                )
+            else:
+                template = apply_template_options(template, profile["template_options"])
         kind, body, _node_count = _convert(
             contents, template, profile.get("node_filter", {}), template_format
         )
@@ -763,7 +780,7 @@ class Default(WorkerEntrypoint):
         if profile is None:
             return _json_response(404, {"error": "订阅配置不存在"})
         template_id = None
-        if "template_json" not in profile:
+        if "template_json" not in profile and "template_yaml" not in profile:
             try:
                 template_id = _resolve_template_id(
                     profile.get("template", DEFAULT_TEMPLATE)
@@ -822,6 +839,7 @@ class Default(WorkerEntrypoint):
                     "url": "远程订阅链接",
                     "template": "内置模板文件名或短名",
                     "template_json": "自定义 sing-box JSON 模板对象",
+                    "template_yaml": "自定义 mihomo YAML 模板文本",
                 },
             },
         )
@@ -842,6 +860,18 @@ class Default(WorkerEntrypoint):
             )
         contents = [await _fetch_subscription(u) for u in urls]
         template = await _load_template(self.env, template_name)
+        options_param = (query.get("options") or [None])[0]
+        if options_param:
+            try:
+                template_options = json.loads(options_param)
+            except json.JSONDecodeError as exc:
+                raise ValueError("options 参数必须是 JSON 对象") from exc
+            if not isinstance(template_options, dict):
+                raise ValueError("options 参数必须是 JSON 对象")
+            if _template_format(template_name) == "mihomo":
+                template = apply_mihomo_options(template, template_options)
+            else:
+                template = apply_template_options(template, template_options)
         kind, body, _node_count = _convert(
             contents, template, template_format=_template_format(template_name)
         )
@@ -875,7 +905,14 @@ class Default(WorkerEntrypoint):
         template_name = payload.get("template", DEFAULT_TEMPLATE)
         template_id = None
         template_format = "singbox"
-        if "template_json" in payload:
+        if "template_yaml" in payload:
+            if "template" in payload:
+                raise ValueError("template 与 template_yaml 不能同时使用")
+            if "template_json" in payload:
+                raise ValueError("template_json 与 template_yaml 不能同时使用")
+            template_obj = _load_custom_template_yaml(payload["template_yaml"])
+            template_format = "mihomo"
+        elif "template_json" in payload:
             if "template" in payload:
                 raise ValueError("template 与 template_json 不能同时使用")
             template_obj = _load_custom_template(payload["template_json"])
@@ -885,15 +922,18 @@ class Default(WorkerEntrypoint):
             template_obj = await _load_template(self.env, template_name)
 
         if payload.get("template_options") is not None:
-            if "template_json" in payload:
+            if "template_json" in payload or "template_yaml" in payload:
                 raise ValueError("自定义模板不能与 template_options 同时使用")
-            if template_format == "mihomo":
-                raise ValueError("mihomo 模板不支持 template_options")
             if not isinstance(payload["template_options"], dict):
                 raise ValueError("template_options 必须是对象")
-            template_obj = apply_template_options(
-                template_obj, payload["template_options"]
-            )
+            if template_format == "mihomo":
+                template_obj = apply_mihomo_options(
+                    template_obj, payload["template_options"]
+                )
+            else:
+                template_obj = apply_template_options(
+                    template_obj, payload["template_options"]
+                )
 
         if template_id == PROVIDER_TEMPLATE_ID:
             # provider 地址必须指向已保存方案的按来源端点，一次性转换

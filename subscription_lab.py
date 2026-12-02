@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from subscription_utils import collect_subscription_urls, validate_public_url_syntax
+from sub2mihomo import load_custom_template_yaml
 from sub2singbox import normalize_certificate_policies
 from template_registry import resolve_template_id
 
@@ -103,6 +104,12 @@ def validate_profile(payload):
             raise ValueError("自定义模板必须是包含对象数组 outbounds 的 JSON 对象")
         if payload.get("template_options") is not None:
             raise ValueError("自定义模板不能与 template_options 同时使用")
+    if payload.get("template_yaml") is not None:
+        load_custom_template_yaml(payload["template_yaml"])
+        if payload.get("template_json") is not None:
+            raise ValueError("自定义模板只能提供一种：template_json 或 template_yaml")
+        if payload.get("template_options") is not None:
+            raise ValueError("自定义模板不能与 template_options 同时使用")
     if payload.get("template_options") is not None and not isinstance(
         payload["template_options"], dict
     ):
@@ -114,7 +121,7 @@ def validate_profile(payload):
         "template": template.strip(),
         "node_filter": normalized_filter,
     }
-    for key in ("template_json", "template_options"):
+    for key in ("template_json", "template_yaml", "template_options"):
         if payload.get(key) is not None:
             result[key] = payload[key]
     return result

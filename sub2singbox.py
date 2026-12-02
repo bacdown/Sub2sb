@@ -1967,7 +1967,11 @@ def prompt_interactive_args():
 
 def _run_mihomo_cli(args):
     """--format mihomo：把订阅转换为 mihomo YAML（内联模板形态）。"""
-    from sub2mihomo import convert_contents_to_mihomo_text, load_default_template
+    from sub2mihomo import (
+        convert_contents_to_mihomo_text,
+        load_custom_template_yaml,
+        load_default_template,
+    )
 
     try:
         if args.config:
@@ -1982,9 +1986,8 @@ def _run_mihomo_cli(args):
                 )
                 sys.exit(1)
             with open(config_path, "r", encoding="utf-8") as file:
-                template = yaml.safe_load(file)
-            if not isinstance(template, dict):
-                raise ValueError("mihomo 模板 YAML 根节点必须是对象")
+                # 与 worker / api 共用同一处自定义模板校验
+                template = load_custom_template_yaml(file.read())
         else:
             template = load_default_template()
 

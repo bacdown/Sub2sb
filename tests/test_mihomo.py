@@ -231,13 +231,34 @@ class FullPipelineTests(unittest.TestCase):
         config = yaml.safe_load(result["config"])
         self.assertIn("日本-Reality", [item["name"] for item in config["proxies"]])
 
-    def test_convert_request_mihomo_rejects_template_options(self):
+    def test_convert_request_mihomo_applies_template_options(self):
+        # 三期起 mihomo 模板支持 template_options（mihomo_options 形状）：
+        # 空 options 无损通过，非空 options 生效，无效 options 仍报错
+        result = convert_request(
+            {
+                "content": VLESS_REALITY_URI,
+                "template": "mihomo",
+                "template_options": {},
+            }
+        )
+        self.assertEqual(result["format"], "mihomo")
+        result = convert_request(
+            {
+                "content": VLESS_REALITY_URI,
+                "template": "mihomo",
+                "template_options": {
+                    "dns": {"domestic": ["223.5.5.5"]},
+                },
+            }
+        )
+        config = yaml.safe_load(result["config"])
+        self.assertEqual(config["dns"]["direct-nameserver"], ["223.5.5.5"])
         with self.assertRaises(ValueError):
             convert_request(
                 {
                     "content": VLESS_REALITY_URI,
                     "template": "mihomo",
-                    "template_options": {},
+                    "template_options": {"groups": ["不存在的组"]},
                 }
             )
 

@@ -1079,6 +1079,37 @@ def load_default_template():
     return template
 
 
+MAX_CUSTOM_TEMPLATE_BYTES = 2 * 1024 * 1024
+
+
+def load_custom_template_yaml(value):
+    """校验并解析用户上传的 mihomo YAML 模板，返回模板字典。
+
+    与 sing-box 侧 template_json 的校验口径对齐：根节点必须为对象；
+    proxies / proxy-groups 若存在必须为对象数组；文本不超过 2 MiB。
+    worker、api/index.py 与 CLI 共用这一处校验。
+    """
+    if not isinstance(value, str):
+        raise ValueError("自定义 mihomo 模板必须是 YAML 文本")
+    if len(value.encode("utf-8")) > MAX_CUSTOM_TEMPLATE_BYTES:
+        raise ValueError("自定义模板不能超过 2 MiB")
+    try:
+        data = yaml.safe_load(value)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"自定义模板不是有效 YAML：{exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("自定义 mihomo 模板根节点必须是对象")
+    for key in ("proxies", "proxy-groups"):
+        items = data.get(key)
+        if items is None:
+            continue
+        if not isinstance(items, list) or any(
+            not isinstance(item, dict) for item in items
+        ):
+            raise ValueError(f"自定义 mihomo 模板中的 {key} 必须是对象数组")
+    return data
+
+
 def convert_contents_to_mihomo(contents, template=None, node_filter=None):
     """将多段订阅内容合并转换为 mihomo 配置字典。
 

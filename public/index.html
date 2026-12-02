@@ -3148,6 +3148,109 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
       .session-popover { width: min(300px, calc(100vw - 32px)); }
       .top-actions { flex-wrap: wrap; }
     }
+
+    /* 三期：DNS chips、计数、一行添加与 mihomo builder（只用二期令牌） */
+    .dns-option-list { display: flex; flex-wrap: wrap; gap: 8px; }
+    .dns-option-list .dns-option {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      padding: 6px 10px;
+      border: 1px solid var(--line);
+      border-radius: var(--r-s);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 400;
+      line-height: 1.45;
+      cursor: pointer;
+      overflow-wrap: anywhere;
+    }
+    .dns-option-list .dns-option:hover { border-color: var(--line-strong); }
+    .dns-option-list .dns-option input[type="checkbox"] {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+    }
+    .dns-option-list .dns-option:focus-within {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+    .dns-option-list .dns-option.is-selected {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    }
+    .dns-option-list .dns-option.is-disabled {
+      opacity: .45;
+      cursor: not-allowed;
+    }
+    .dns-option-list .dns-option-add {
+      border-style: dashed;
+      color: var(--muted);
+      background: transparent;
+      font: inherit;
+    }
+    .dns-count {
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .dns-add-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .dns-add-row input[type="text"] { flex: 1 1 220px; min-width: 0; }
+    .custom-dns-fields { margin-top: 8px; }
+    .custom-dns-fields > summary {
+      cursor: pointer;
+      font-size: 13px;
+      color: var(--muted);
+      width: fit-content;
+    }
+    .selected-dns-chips { display: grid; gap: 8px; }
+    .selected-dns-chips .dns-chip-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .selected-dns-chips .dns-chip-group-label { font-size: 12px; color: var(--muted); margin-right: 2px; }
+    .selected-dns-chips .dns-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      padding: 4px 6px 4px 10px;
+      border: 1px solid var(--line);
+      border-radius: var(--r-s);
+      background: var(--surface-soft);
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+    .selected-dns-chips .dns-chip-cat { font-size: 12px; color: var(--muted); }
+    .selected-dns-chips .dns-chip-remove {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 4px 6px;
+      font-size: 13px;
+      line-height: 1;
+    }
+    .selected-dns-chips .dns-chip-remove:hover { color: var(--danger); }
+    .selected-dns-chips .dns-chip-empty { font-size: 13px; color: var(--muted); }
+    #mihomo-builder .mihomo-subhead { font-size: 14px; font-weight: 600; margin: 16px 0 8px; }
+    .mihomo-dns-toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 12px; }
+    .mihomo-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+    .mihomo-toggle-label { font-size: 13px; color: var(--muted); }
+    .choice-badge {
+      font-size: 12px;
+      color: var(--muted);
+      border: 1px solid var(--line);
+      border-radius: var(--r-s);
+      padding: 0 6px;
+      margin-left: 6px;
+    }
 </style>
 
 
@@ -3270,7 +3373,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
                 <aside class="source-side">
                   <h3>支持的来源</h3>
                   <ul><li>HTTP / HTTPS 订阅 URL</li><li>YAML / TXT / JSON 文件</li><li>Base64 订阅内容</li><li>Sub URL</li></ul>
-                  <div style="margin-top:14px" class="field"><label>客户端拉取</label><div class="hint">客户端拉取请使用订阅管理中保存方案生成的 /s/ 短链接（链接自带令牌，不再携带 API Key）。管理操作请先在右上角登录。</div></div>
+                  <div style="margin-top:14px" class="field"><label>客户端拉取</label><div class="hint">客户端拉取使用已保存方案的 /s/ 短链接，链接自带令牌。</div><div class="hint">管理操作请先在右上角登录。</div></div>
                 </aside>
               </div>
 
@@ -3304,13 +3407,14 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
                   <option value="custom">上传自定义模板</option>
                 </select>
                 <div class="template-upload-row">
-                  <button id="upload-template-trigger" type="button" class="template-upload"><svg class="icon sm"><use href="#i-upload"/></svg><span>上传 JSON 模板</span></button>
+                  <button id="upload-template-trigger" type="button" class="template-upload"><svg class="icon sm"><use href="#i-upload"/></svg><span>上传自定义模板</span></button>
                   <span class="template-upload-sub">验证后用于本次转换</span>
                 </div>
                 <div id="custom-template-panel" class="custom-template-panel" hidden>
-                  <label for="custom-template-file">自定义 JSON 模板文件</label>
-                  <input id="custom-template-file" type="file" accept=".json,application/json">
-                  <p class="hint">最小要求：JSON 根节点为对象，且包含数组类型的 <code>outbounds</code>；数组项须为对象。</p>
+                  <label for="custom-template-file">自定义模板文件（JSON / YAML）</label>
+                  <input id="custom-template-file" type="file" accept=".json,.yaml,.yml,application/json,text/yaml">
+                  <p class="hint">JSON 模板（sing-box）：根节点为对象，且包含数组类型的 <code>outbounds</code>，数组项须为对象。</p>
+                  <p class="hint">YAML 模板（mihomo）：根节点为对象；<code>proxies</code> / <code>proxy-groups</code> 若存在须为对象数组。</p>
                   <p id="template-status" class="status" role="status" aria-live="polite"></p>
                 </div>
               </div>
@@ -3326,7 +3430,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
       <details class="card advanced-fold" id="advanced-fold">
         <summary class="advanced-fold-summary"><span class="step-title">高级选项</span><span class="step-desc">节点筛选、证书策略与高级配置（可选）</span></summary>
         <div class="advanced-fold-body">
-          <p id="mihomo-advanced-hint" class="hint" hidden>mihomo 模板使用其内置分流与 DNS 配置，下方 sing-box 专属高级配置不适用；节点筛选与证书策略仍可使用。</p>
+          <p id="mihomo-advanced-hint" class="hint" hidden>mihomo 模板使用内置分流与 DNS 配置；如需自定义，请选「自定义」并以 mihomo 为基础模板。节点筛选与证书策略仍可使用。</p>
       <div class="subscription-controls">
           <div class="step-head controls-step-head"><span class="step-no">3</span><div><div class="step-title">节点处理</div><div class="step-desc">筛选节点并配置证书验证策略。</div></div></div>
           <div class="filter-grid" aria-label="节点名称关键词筛选">
@@ -3391,6 +3495,8 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
               <option value="config_linux.json">Linux 配置</option>
               <option value="config_windows.json">Windows 配置</option>
               <option value="momo.json">Momo 配置</option>
+              <option value="mihomo">mihomo 配置</option>
+              <option value="mihomo-sub">mihomo 多订阅配置</option>
             </select>
             <button id="reload-options" class="secondary" type="button">
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -3405,8 +3511,8 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
               <div class="dns-layout">
                 <div class="dns-main">
                   <div class="dns-category-tabs" role="tablist" aria-label="DNS 分类">
-                    <button class="dns-category-tab" type="button" data-dns-category="domestic" role="tab" aria-selected="true">国内 DNS</button>
-                    <button class="dns-category-tab" type="button" data-dns-category="international" role="tab" aria-selected="false">国际 DNS</button>
+                    <button class="dns-category-tab" type="button" data-dns-category="domestic" role="tab" aria-selected="true">国内 DNS <span class="dns-count" data-dns-count="domestic">0/2</span></button>
+                    <button class="dns-category-tab" type="button" data-dns-category="international" role="tab" aria-selected="false">国际 DNS <span class="dns-count" data-dns-count="international">0/2</span></button>
                   </div>
                   <div class="dns-grid">
                     <fieldset class="choice-group" data-dns-panel="domestic">
@@ -3419,12 +3525,20 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
                 </div>
                 <aside class="dns-selected-panel">
                   <h3>已选择的 DNS</h3>
-                  <ul id="custom-dns-list" class="added-list"></ul>
+                  <div id="custom-dns-list" class="selected-dns-chips"></div>
                 </aside>
               </div>
               <p id="dns-selection-status" class="hint dns-selection-status" aria-live="polite"></p>
-              <div id="custom-dns-fields" class="custom-dns-fields" hidden>
-                <div class="compose-add-title">自定义 DNS 服务器</div>
+              <div class="dns-add-row">
+                <div class="segmented dns-add-segmented" role="group" aria-label="自定义 DNS 分类">
+                  <button type="button" data-add-dns-category="domestic" class="active" aria-pressed="true">国内</button>
+                  <button type="button" data-add-dns-category="international" aria-pressed="false">国际</button>
+                </div>
+                <input id="new-dns-address" type="text" placeholder="https://dns.example.com/dns-query 或 IP 地址" aria-label="自定义 DNS 地址" autocomplete="off" spellcheck="false">
+                <button id="add-dns" class="secondary" type="button">添加 DNS</button>
+              </div>
+              <details id="custom-dns-fields" class="custom-dns-fields">
+                <summary>高级</summary>
                 <div class="custom-dns-add-fields">
                   <div class="custom-dns-row custom-dns-row-primary">
                     <div class="compose-field">
@@ -3464,15 +3578,42 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
                       <span class="compose-field-label">DoH 路径</span>
                       <input id="new-dns-path" type="text" placeholder="/dns-query" aria-label="DoH 路径">
                     </div>
-                    <div class="compose-field compose-add-action">
-                      <span class="compose-field-label" aria-hidden="true">添加</span>
-                      <button id="add-dns" class="secondary" type="button">添加 DNS</button>
-                    </div>
                   </div>
                 </div>
-              </div>
+              </details>
             </section>
           </div>
+          <section id="mihomo-builder" class="compose-section" hidden>
+            <div class="dns-heading"><strong>mihomo 自定义</strong><span>调整 DNS、功能组与模板规则集；结构组与默认代理固定保留。</span></div>
+            <div class="dns-category-tabs" role="tablist" aria-label="mihomo DNS 分类">
+              <button class="dns-category-tab" type="button" data-mihomo-dns-category="domestic" role="tab" aria-selected="true">国内 DNS <span class="dns-count" data-mihomo-dns-count="domestic">0/2</span></button>
+              <button class="dns-category-tab" type="button" data-mihomo-dns-category="international" role="tab" aria-selected="false">国际 DNS <span class="dns-count" data-mihomo-dns-count="international">0/2</span></button>
+            </div>
+            <div id="mihomo-dns-domestic" class="dns-option-list" role="group" aria-label="mihomo 国内 DNS 多选"></div>
+            <div id="mihomo-dns-international" class="dns-option-list" role="group" aria-label="mihomo 国际 DNS 多选" hidden></div>
+            <div class="dns-add-row">
+              <div class="segmented dns-add-segmented" role="group" aria-label="mihomo 自定义 DNS 分类">
+                <button type="button" data-mihomo-add-category="domestic" class="active" aria-pressed="true">国内</button>
+                <button type="button" data-mihomo-add-category="international" aria-pressed="false">国际</button>
+              </div>
+              <input id="mihomo-dns-address" type="text" placeholder="https://dns.example.com/dns-query 或 IP 地址" aria-label="mihomo 自定义 DNS 地址" autocomplete="off" spellcheck="false">
+              <button id="mihomo-add-dns" class="secondary" type="button">添加 DNS</button>
+            </div>
+            <div id="mihomo-dns-selected" class="selected-dns-chips"></div>
+            <p class="hint">国际 DNS 经默认代理组解析，条目会自动添加 #默认代理 后缀。</p>
+            <div class="mihomo-dns-toggles">
+              <label class="mihomo-toggle"><input type="checkbox" id="mihomo-dns-ipv6"> IPv6</label>
+              <span class="mihomo-toggle-label">增强模式</span>
+              <div class="segmented" role="group" aria-label="mihomo DNS 增强模式">
+                <button type="button" data-mihomo-enhanced="fake-ip" class="active" aria-pressed="true">fake-ip</button>
+                <button type="button" data-mihomo-enhanced="redir-host" aria-pressed="false">redir-host</button>
+              </div>
+            </div>
+            <h3 class="mihomo-subhead">功能组</h3>
+            <div id="mihomo-group-choices" class="choice-list"></div>
+            <h3 class="mihomo-subhead">模板规则集</h3>
+            <div id="mihomo-provider-choices" class="choice-list"></div>
+          </section>
 <section class="compose-section" hidden aria-hidden="true">
               <h3>匹配规则与顺序</h3>
               <p class="hint">在此选择具体应用分流名称、规则集和目标出站，添加后可调整匹配优先顺序。地区选择仅作为目标出站，不会出现在应用名称中。</p>
@@ -3714,6 +3855,14 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
     const groupChoices = document.querySelector("#group-choices");
     const ruleSetChoices = document.querySelector("#rule-set-choices");
     const customDnsList = document.querySelector("#custom-dns-list");
+    const mihomoBuilder = document.querySelector("#mihomo-builder");
+    const mihomoDnsLists = {
+      domestic: document.querySelector("#mihomo-dns-domestic"),
+      international: document.querySelector("#mihomo-dns-international"),
+    };
+    const mihomoGroupChoices = document.querySelector("#mihomo-group-choices");
+    const mihomoProviderChoices = document.querySelector("#mihomo-provider-choices");
+    const mihomoDnsSelected = document.querySelector("#mihomo-dns-selected");
     const customGroupList = document.querySelector("#custom-group-list");
     const customRuleList = document.querySelector("#custom-rule-list");
     const matchingRuleList = document.querySelector("#matching-rule-list");
@@ -3768,6 +3917,9 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
       { value: "skip", label: "不验证" },
     ];
     let customTemplate = null;
+    let customTemplateYaml = null;
+    let mihomoCustomDns = [];
+    let mihomoEnhancedMode = "fake-ip";
     let uploadedFiles = [];
     let uploadedContents = [];
     let uploadedContentSnapshot = "";
@@ -4121,6 +4273,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
           if (checkbox.checked) selectedCount += 1;
           else if (isSelected) exceededLimit = true;
           if (checkbox.disabled) option.classList.add("is-disabled");
+          if (checkbox.checked) option.classList.add("is-selected");
           const caption = document.createElement("span");
           caption.textContent = text;
           option.append(checkbox, caption);
@@ -4152,10 +4305,13 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
         addCustom.className = "dns-option dns-option-add";
         addCustom.textContent = "＋ 自定义添加…";
         addCustom.addEventListener("click", () => {
-          customDnsFields.hidden = false;
-          document.querySelector("#new-dns-tag").focus();
+          document.querySelector("#new-dns-address").focus();
         });
         list.append(addCustom);
+        const countEl = document.querySelector(`[data-dns-count="${category}"]`);
+        if (countEl) {
+          countEl.textContent = `${selectedCount}/${MAX_DNS_SERVERS_PER_CATEGORY}`;
+        }
       }
       if (exceededLimit) {
         setDnsSelectionMessage(`每类最多选择 ${MAX_DNS_SERVERS_PER_CATEGORY} 项 DNS，已保留前两项。`, true);
@@ -4471,6 +4627,77 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
       );
     }
 
+    function selectedDnsEntries() {
+      return selectedDnsValues().map((value) => {
+        const separator = value.indexOf(":");
+        const kind = value.slice(0, separator);
+        const tag = value.slice(separator + 1);
+        if (kind === "template") {
+          const server = configurationOptions?.dns_servers.find((item) => item.tag === tag);
+          return {
+            value,
+            category: server?.category || "domestic",
+            label: server?.name || tag,
+            detail: server?.server || "",
+          };
+        }
+        const server = customDnsServers.find((item) => item.tag === tag);
+        const preset = DNS_PRESETS.find((item) => item.server.tag === tag);
+        return {
+          value,
+          category: server?.category || preset?.category || "domestic",
+          label: server?.name || preset?.label || tag,
+          detail: server?.server || preset?.server.server || "",
+        };
+      });
+    }
+
+    function renderSelectedDnsChips() {
+      const entries = selectedDnsEntries();
+      customDnsList.replaceChildren();
+      if (!entries.length) {
+        const empty = document.createElement("span");
+        empty.className = "dns-chip-empty";
+        empty.textContent = tt("未选择，使用模板默认 DNS。");
+        customDnsList.append(empty);
+        return;
+      }
+      for (const category of ["domestic", "international"]) {
+        const group = entries.filter((entry) => entry.category === category);
+        if (!group.length) continue;
+        const row = document.createElement("div");
+        row.className = "dns-chip-group";
+        const groupLabel = document.createElement("span");
+        groupLabel.className = "dns-chip-group-label";
+        groupLabel.textContent = tt(category === "domestic" ? "国内" : "国际");
+        row.append(groupLabel);
+        for (const entry of group) {
+          const chip = document.createElement("span");
+          chip.className = "dns-chip";
+          const text = document.createElement("span");
+          text.textContent = entry.detail ? `${entry.label} · ${entry.detail}` : entry.label;
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "dns-chip-remove";
+          remove.textContent = "×";
+          remove.setAttribute("aria-label", `${tt("移除")} ${entry.label}`);
+          remove.addEventListener("click", () => {
+            const selected = selectedDnsValues().filter((value) => value !== entry.value);
+            if (entry.value.startsWith("custom:")) {
+              const tag = entry.value.slice("custom:".length);
+              customDnsServers = customDnsServers.filter((item) => item.tag !== tag);
+            }
+            renderDnsSelectors(selected);
+            syncSelectedPresetDns();
+            renderCustomItems();
+          });
+          chip.append(text, remove);
+          row.append(chip);
+        }
+        customDnsList.append(row);
+      }
+    }
+
     function renderCustomItems() {
       renderGroupRuleSetChoices();
       const selectedRuleSets = checkedValues(ruleSetChoices);
@@ -4483,34 +4710,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
         selectedRuleSets,
       );
       renderInlineRuleSetOutbound();
-      renderAddedItems(
-        customDnsList,
-        selectedDnsValues().map((value) => {
-          const [kind, tag] = value.split(":", 2);
-          if (kind === "template") {
-            const server = configurationOptions?.dns_servers.find((item) => item.tag === tag);
-            return { value, label: `${server?.name || tag} · ${server?.server || ""}（${server?.type || ""}）` };
-          }
-          const server = customDnsServers.find((item) => item.tag === tag);
-          const preset = DNS_PRESETS.find((item) => item.server.tag === tag);
-          return {
-            value,
-            label: `${server?.name || preset?.label || tag} · ${server?.server || preset?.server.server || ""}（${server?.type || preset?.server.type || ""}）`,
-          };
-        }),
-        (item) => item.label,
-        (index) => {
-          const selected = selectedDnsValues();
-          const [removed] = selected.splice(index, 1);
-          if (removed?.startsWith("custom:")) {
-            const tag = removed.slice("custom:".length);
-            customDnsServers = customDnsServers.filter((item) => item.tag !== tag);
-          }
-          renderDnsSelectors(selected);
-          syncSelectedPresetDns();
-          renderCustomItems();
-        },
-      );
+      renderSelectedDnsChips();
       renderAddedItems(customGroupList, customGroups, (item) => {
         const members = item.rule_sets.length ? item.rule_sets.join(", ") : "无规则集";
         return `${item.tag} · 规则集：${members}`;
@@ -4533,6 +4733,207 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
       renderMatchingRules();
     }
 
+    function mihomoSelectedDns(category) {
+      return [...mihomoDnsLists[category].querySelectorAll('input[type="checkbox"]:checked')]
+        .map((input) => input.value);
+    }
+
+    function mihomoDnsCount(category) {
+      return mihomoSelectedDns(category).length
+        + mihomoCustomDns.filter((item) => item.category === category).length;
+    }
+
+    function updateMihomoStatus(kind = "") {
+      if (!configurationOptions || configurationOptions.format !== "mihomo") return;
+      setComposeStatus(
+        `mihomo 自定义：DNS 国内 ${mihomoDnsCount("domestic")}/${MAX_DNS_SERVERS_PER_CATEGORY}、国际 ${mihomoDnsCount("international")}/${MAX_DNS_SERVERS_PER_CATEGORY}，策略组保留 ${checkedValues(mihomoGroupChoices).length}/${configurationOptions.groups.length}，规则集保留 ${checkedValues(mihomoProviderChoices).length}/${configurationOptions.rule_providers.length}。`,
+        kind,
+      );
+    }
+
+    function renderMihomoSelectedChips() {
+      mihomoDnsSelected.replaceChildren();
+      const entries = [];
+      for (const category of ["domestic", "international"]) {
+        for (const server of mihomoSelectedDns(category)) {
+          const preset = configurationOptions.dns.presets[category]
+            .find((item) => item.server === server);
+          entries.push({ category, server, label: preset?.name || server, custom: false });
+        }
+        for (const item of mihomoCustomDns.filter((entry) => entry.category === category)) {
+          entries.push({ category, server: item.server, label: item.server, custom: true });
+        }
+      }
+      if (!entries.length) {
+        const empty = document.createElement("span");
+        empty.className = "dns-chip-empty";
+        empty.textContent = tt("未选择，使用模板默认 DNS。");
+        mihomoDnsSelected.append(empty);
+        return;
+      }
+      for (const category of ["domestic", "international"]) {
+        const group = entries.filter((entry) => entry.category === category);
+        if (!group.length) continue;
+        const row = document.createElement("div");
+        row.className = "dns-chip-group";
+        const groupLabel = document.createElement("span");
+        groupLabel.className = "dns-chip-group-label";
+        groupLabel.textContent = tt(category === "domestic" ? "国内" : "国际");
+        row.append(groupLabel);
+        for (const entry of group) {
+          const chip = document.createElement("span");
+          chip.className = "dns-chip";
+          const text = document.createElement("span");
+          text.textContent = entry.custom ? entry.server : `${entry.label} · ${entry.server}`;
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "dns-chip-remove";
+          remove.textContent = "×";
+          remove.setAttribute("aria-label", `${tt("移除")} ${entry.label}`);
+          remove.addEventListener("click", () => {
+            if (entry.custom) {
+              mihomoCustomDns = mihomoCustomDns.filter(
+                (item) => !(item.category === entry.category && item.server === entry.server),
+              );
+            } else {
+              const checkbox = [...mihomoDnsLists[entry.category].querySelectorAll('input[type="checkbox"]')]
+                .find((input) => input.value === entry.server);
+              if (checkbox) checkbox.checked = false;
+            }
+            renderMihomoDns();
+            updateMihomoStatus();
+          });
+          chip.append(text, remove);
+          row.append(chip);
+        }
+        mihomoDnsSelected.append(row);
+      }
+    }
+
+    function renderMihomoDns(preferred = null) {
+      for (const category of ["domestic", "international"]) {
+        const list = mihomoDnsLists[category];
+        const selected = preferred
+          ? preferred[category]
+          : new Set(mihomoSelectedDns(category));
+        const customCount = mihomoCustomDns
+          .filter((item) => item.category === category).length;
+        let checkedCount = 0;
+        list.replaceChildren();
+        for (const preset of configurationOptions.dns.presets[category]) {
+          const label = document.createElement("label");
+          label.className = "dns-option";
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.value = preset.server;
+          checkbox.checked = selected.has(preset.server)
+            && checkedCount + customCount < MAX_DNS_SERVERS_PER_CATEGORY;
+          if (checkbox.checked) checkedCount += 1;
+          checkbox.disabled = !checkbox.checked
+            && checkedCount + customCount >= MAX_DNS_SERVERS_PER_CATEGORY;
+          if (checkbox.disabled) label.classList.add("is-disabled");
+          if (checkbox.checked) label.classList.add("is-selected");
+          const caption = document.createElement("span");
+          caption.textContent = `${preset.name} · ${preset.server}`;
+          label.append(checkbox, caption);
+          list.append(label);
+        }
+        const countEl = document.querySelector(`[data-mihomo-dns-count="${category}"]`);
+        if (countEl) {
+          countEl.textContent = `${checkedCount + customCount}/${MAX_DNS_SERVERS_PER_CATEGORY}`;
+        }
+      }
+      renderMihomoSelectedChips();
+    }
+
+    function syncMihomoEnhancedButtons() {
+      document.querySelectorAll("[data-mihomo-enhanced]").forEach((button) => {
+        const active = button.dataset.mihomoEnhanced === mihomoEnhancedMode;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+      });
+    }
+
+    function renderMihomoOptions(result) {
+      const current = result.dns.current;
+      mihomoEnhancedMode = current.enhanced_mode || "fake-ip";
+      document.querySelector("#mihomo-dns-ipv6").checked = Boolean(current.ipv6);
+      syncMihomoEnhancedButtons();
+      mihomoCustomDns = [];
+      const preferred = { domestic: new Set(), international: new Set() };
+      for (const category of ["domestic", "international"]) {
+        const presetServers = new Set(
+          result.dns.presets[category].map((item) => item.server),
+        );
+        for (const server of current[category] || []) {
+          if (presetServers.has(server)) preferred[category].add(server);
+          else mihomoCustomDns.push({ category, server });
+        }
+      }
+      renderMihomoDns(preferred);
+      mihomoGroupChoices.replaceChildren();
+      for (const group of result.groups) {
+        addChoice(
+          mihomoGroupChoices,
+          group.name,
+          `${group.name} · ${group.type}`,
+          true,
+          group.required,
+        );
+        if (group.required) {
+          const badge = document.createElement("span");
+          badge.className = "choice-badge";
+          badge.textContent = tt(group.kind === "protected" ? "必选" : "固定");
+          mihomoGroupChoices.lastElementChild.append(badge);
+        }
+      }
+      mihomoProviderChoices.replaceChildren();
+      for (const provider of result.rule_providers) {
+        addChoice(
+          mihomoProviderChoices,
+          provider.name,
+          provider.name,
+          true,
+          false,
+        );
+      }
+      updateMihomoStatus("success");
+    }
+
+    function collectMihomoOptions() {
+      if (!configurationOptions || configurationOptions.format !== "mihomo") {
+        throw new Error("请先读取基础配置选项。");
+      }
+      return {
+        groups: checkedValues(mihomoGroupChoices),
+        rule_providers: checkedValues(mihomoProviderChoices),
+        dns: {
+          domestic: mihomoSelectedDns("domestic"),
+          international: mihomoSelectedDns("international"),
+          custom: mihomoCustomDns.map((item) => ({
+            category: item.category,
+            server: item.server,
+          })),
+          ipv6: document.querySelector("#mihomo-dns-ipv6").checked,
+          enhanced_mode: mihomoEnhancedMode,
+        },
+      };
+    }
+
+    function updateBuilderMode() {
+      const mihomoMode = template.value === "compose"
+        && configurationOptions?.format === "mihomo";
+      if (mihomoBuilder) mihomoBuilder.hidden = !mihomoMode;
+      if (template.value === "compose") {
+        const advancedCard = document.querySelector("#advanced-card");
+        if (advancedCard) advancedCard.hidden = mihomoMode;
+        const groupAdd = document.querySelector("#group-add-panel");
+        if (groupAdd) groupAdd.hidden = mihomoMode;
+        const ruleAdd = document.querySelector("#rule-set-add-panel");
+        if (ruleAdd) ruleAdd.hidden = mihomoMode;
+      }
+    }
+
     async function loadConfigurationOptions(resetCustom = false) {
       setComposeStatus("正在读取基础配置选项…");
       try {
@@ -4550,6 +4951,19 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
           throw new Error(`${message}${authHint}`);
         }
         configurationOptions = result;
+        if (result.format === "mihomo") {
+          if (resetCustom) {
+            customDnsServers = [];
+            customGroups = [];
+            customRuleSets = [];
+            customMatchNames = [];
+            removedMatchingRuleIds = new Set();
+            nextBuilderRuleId = 1;
+          }
+          renderMihomoOptions(result);
+          updateBuilderMode();
+          return;
+        }
         if (resetCustom) {
           customDnsServers = [];
           customGroups = [];
@@ -4587,14 +5001,17 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
         renderMatchBuilderOptions();
         renderMatchingRules();
         setComposeStatus(`已读取 ${result.dns_servers.length} 个 DNS、${result.groups.filter((group) => group.application).length} 个应用分流组和 ${result.rule_sets.length} 个规则集。`, "success");
+        updateBuilderMode();
       } catch (error) {
         configurationOptions = null;
         setComposeStatus(error.message || "读取失败。", "error");
+        updateBuilderMode();
       }
     }
 
     function collectTemplateOptions() {
       if (!configurationOptions) throw new Error("请先读取基础配置选项。");
+      if (configurationOptions.format === "mihomo") return collectMihomoOptions();
       const availableOutbounds = new Set(availableOutboundTags());
       for (const group of customGroups) {
         const removedRuleSet = group.rule_sets.find((tag) => !allRuleSetTags().includes(tag));
@@ -4831,6 +5248,162 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
         renderCustomItems();
       });
     });
+
+    // sing-box 一行添加：分类分段与高级区分类 select 双向同步
+    let addDnsCategory = "domestic";
+    const addDnsCategoryButtons = [...document.querySelectorAll("[data-add-dns-category]")];
+    function syncAddDnsCategory(category) {
+      addDnsCategory = category;
+      addDnsCategoryButtons.forEach((button) => {
+        const active = button.dataset.addDnsCategory === category;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+      });
+      document.querySelector("#new-dns-category").value = category;
+    }
+    addDnsCategoryButtons.forEach((button) => button.addEventListener("click", () => syncAddDnsCategory(button.dataset.addDnsCategory)));
+    document.querySelector("#new-dns-category").addEventListener("change", (event) => syncAddDnsCategory(event.target.value));
+
+    function deriveDnsFieldsFromAddress() {
+      const addressInput = document.querySelector("#new-dns-address");
+      const serverInput = document.querySelector("#new-dns-server");
+      if (serverInput.value.trim() || !addressInput.value.trim()) return true;
+      const address = addressInput.value.trim();
+      const tagInput = document.querySelector("#new-dns-tag");
+      const typeSelect = document.querySelector("#new-dns-type");
+      const portInput = document.querySelector("#new-dns-port");
+      const pathInput = document.querySelector("#new-dns-path");
+      document.querySelector("#new-dns-category").value = addDnsCategory;
+      let host = "";
+      if (address.startsWith("https://")) {
+        let parsed;
+        try {
+          parsed = new URL(address);
+        } catch {
+          setComposeStatus("DoH 地址格式不正确。", "error");
+          return false;
+        }
+        host = parsed.hostname;
+        if (!host) {
+          setComposeStatus("DoH 地址缺少主机名。", "error");
+          return false;
+        }
+        typeSelect.value = "https";
+        serverInput.value = host;
+        portInput.value = parsed.port || "443";
+        pathInput.value = parsed.pathname && parsed.pathname !== "/"
+          ? parsed.pathname + parsed.search
+          : "/dns-query";
+      } else if (/^(\d{1,3}\.){3}\d{1,3}$/.test(address) || address.includes(":")) {
+        host = address;
+        typeSelect.value = "udp";
+        serverInput.value = address;
+        portInput.value = "53";
+        pathInput.value = "";
+      } else {
+        setComposeStatus("请输入 https:// DoH 地址或 IP 地址；其它类型请展开「高级」填写。", "error");
+        return false;
+      }
+      if (!tagInput.value.trim()) {
+        const base = host.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "custom-dns";
+        const taken = new Set([
+          ...customDnsServers.map((item) => item.tag),
+          ...(configurationOptions?.dns_servers || []).map((item) => item.tag),
+        ]);
+        let candidate = base;
+        let suffix = 2;
+        while (taken.has(candidate)) {
+          candidate = `${base}-${suffix}`;
+          suffix += 1;
+        }
+        tagInput.value = candidate;
+      }
+      return true;
+    }
+
+    // mihomo builder 交互
+    const mihomoDnsCategoryTabs = [...document.querySelectorAll("[data-mihomo-dns-category]")];
+    mihomoDnsCategoryTabs.forEach((tab) => tab.addEventListener("click", () => {
+      const category = tab.dataset.mihomoDnsCategory;
+      mihomoDnsCategoryTabs.forEach((item) => {
+        item.setAttribute("aria-selected", String(item === tab));
+      });
+      mihomoDnsLists.domestic.hidden = category !== "domestic";
+      mihomoDnsLists.international.hidden = category !== "international";
+    }));
+    Object.values(mihomoDnsLists).forEach((list) => {
+      list.addEventListener("change", () => {
+        renderMihomoDns();
+        updateMihomoStatus();
+      });
+    });
+    mihomoGroupChoices.addEventListener("change", updateMihomoStatus);
+    mihomoProviderChoices.addEventListener("change", updateMihomoStatus);
+    document.querySelector("#mihomo-dns-ipv6").addEventListener("change", updateMihomoStatus);
+    document.querySelectorAll("[data-mihomo-enhanced]").forEach((button) => {
+      button.addEventListener("click", () => {
+        mihomoEnhancedMode = button.dataset.mihomoEnhanced;
+        syncMihomoEnhancedButtons();
+        updateMihomoStatus();
+      });
+    });
+    let mihomoAddCategory = "domestic";
+    const mihomoAddCategoryButtons = [...document.querySelectorAll("[data-mihomo-add-category]")];
+    mihomoAddCategoryButtons.forEach((button) => button.addEventListener("click", () => {
+      mihomoAddCategory = button.dataset.mihomoAddCategory;
+      mihomoAddCategoryButtons.forEach((item) => {
+        const active = item === button;
+        item.classList.toggle("active", active);
+        item.setAttribute("aria-pressed", String(active));
+      });
+    }));
+    document.querySelector("#mihomo-add-dns").addEventListener("click", () => {
+      const input = document.querySelector("#mihomo-dns-address");
+      const server = input.value.trim().split("#")[0];
+      if (!server) {
+        setComposeStatus("请填写 DNS 服务器地址（https:// DoH 地址或 IP 地址）。", "error");
+        return;
+      }
+      const isDoh = server.startsWith("https://") && (() => {
+        try {
+          return Boolean(new URL(server).hostname);
+        } catch {
+          return false;
+        }
+      })();
+      const isIp = /^(\d{1,3}\.){3}\d{1,3}$/.test(server) || server.includes(":");
+      if (!isDoh && !isIp) {
+        setComposeStatus("DNS 地址必须是 https:// DoH 地址或 IP 地址。", "error");
+        return;
+      }
+      if (mihomoDnsCount(mihomoAddCategory) >= MAX_DNS_SERVERS_PER_CATEGORY) {
+        setComposeStatus(`每类 DNS 最多 ${MAX_DNS_SERVERS_PER_CATEGORY} 项，请先移除该分类中的一项。`, "error");
+        return;
+      }
+      const presetMatch = configurationOptions.dns.presets[mihomoAddCategory]
+        .some((item) => item.server === server);
+      if (presetMatch) {
+        const checkbox = [...mihomoDnsLists[mihomoAddCategory].querySelectorAll('input[type="checkbox"]')]
+          .find((input) => input.value === server);
+        if (checkbox) checkbox.checked = true;
+        input.value = "";
+        renderMihomoDns();
+        updateMihomoStatus();
+        setComposeStatus(`已选择预置 DNS：${server}`, "success");
+        return;
+      }
+      const duplicate = mihomoCustomDns
+        .some((item) => item.category === mihomoAddCategory && item.server === server);
+      if (duplicate) {
+        setComposeStatus("该 DNS 已在列表中。", "error");
+        return;
+      }
+      mihomoCustomDns.push({ category: mihomoAddCategory, server });
+      input.value = "";
+      renderMihomoDns();
+      updateMihomoStatus();
+      setComposeStatus(`已添加 DNS：${server}`, "success");
+    });
     groupChoices.addEventListener("change", () => {
       renderMatchBuilderOptions();
       renderMatchingRules();
@@ -4909,6 +5482,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
     });
 
     document.querySelector("#add-dns").addEventListener("click", () => {
+      if (!deriveDnsFieldsFromAddress()) return;
       const type = document.querySelector("#new-dns-type").value;
       const item = {
         tag: document.querySelector("#new-dns-tag").value.trim(),
@@ -4958,8 +5532,9 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
       document.querySelector("#new-dns-server").value = "";
       document.querySelector("#new-dns-port").value = "";
       document.querySelector("#new-dns-path").value = "";
+      document.querySelector("#new-dns-address").value = "";
       renderCustomItems();
-      customDnsFields.hidden = true;
+      customDnsFields.open = false;
       setComposeStatus(
         categoryIsFull
           ? `已添加 DNS：${item.tag}；如需使用，请先取消该分类中一项 DNS。`
@@ -5051,6 +5626,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
 
     customTemplateFile.addEventListener("change", async () => {
       customTemplate = null;
+      customTemplateYaml = null;
       templateStatus.textContent = "";
       templateStatus.className = "status";
       const selected = customTemplateFile.files[0];
@@ -5062,17 +5638,32 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
         return;
       }
       try {
-        const parsed = JSON.parse(await selected.text());
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          throw new Error("JSON 根节点必须是对象。");
+        const text = await selected.text();
+        const lowerName = selected.name.toLowerCase();
+        const looksJson = text.trimStart().startsWith("{");
+        const isYaml = lowerName.endsWith(".yaml") || lowerName.endsWith(".yml")
+          || (!lowerName.endsWith(".json") && !looksJson);
+        if (isYaml) {
+          if (looksJson) {
+            throw new Error("文件内容是 JSON，请改用 .json 文件上传。");
+          }
+          if (!/^[A-Za-z0-9_-]+:/m.test(text)) {
+            throw new Error("未在文件中找到 YAML 顶层键，请确认文件是 mihomo YAML 模板。");
+          }
+          customTemplateYaml = text;
+        } else {
+          const parsed = JSON.parse(text);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            throw new Error("JSON 根节点必须是对象。");
+          }
+          if (!Array.isArray(parsed.outbounds)) {
+            throw new Error("缺少必要项 outbounds：必须是数组。");
+          }
+          if (parsed.outbounds.some((outbound) => !outbound || typeof outbound !== "object" || Array.isArray(outbound))) {
+            throw new Error("outbounds 数组中的每一项都必须是对象。");
+          }
+          customTemplate = parsed;
         }
-        if (!Array.isArray(parsed.outbounds)) {
-          throw new Error("缺少必要项 outbounds：必须是数组。");
-        }
-        if (parsed.outbounds.some((outbound) => !outbound || typeof outbound !== "object" || Array.isArray(outbound))) {
-          throw new Error("outbounds 数组中的每一项都必须是对象。");
-        }
-        customTemplate = parsed;
         templateStatus.textContent = `${selected.name} · 校验通过`;
         templateStatus.className = "status success";
       } catch (error) {
@@ -5436,7 +6027,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
         if (sourceType.value === "urls" && !profile.urls?.length) addUrlRow();
         const templateSelect = editor.querySelector("[data-template]");
         const selectedTemplate = String(profile.template || "phone");
-        if (profile.template_json != null) {
+        if (profile.template_yaml != null || profile.template_json != null) {
           templateSelect.value = "__custom";
         } else if (profile.template_options != null) {
           templateSelect.value = "__compose";
@@ -5449,8 +6040,8 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
             : selectedTemplate.includes("windows") ? "windows"
             : selectedTemplate.includes("momo") ? "momo" : "phone";
         }
-        if (profile.template_json != null || profile.template_options != null) {
-          templateSelect.title = profile.template_json != null
+        if (profile.template_yaml != null || profile.template_json != null || profile.template_options != null) {
+          templateSelect.title = profile.template_yaml != null || profile.template_json != null
             ? "此方案使用上传的自定义模板；编辑其他项目时将保留该模板。"
             : "此方案包含自定义 DNS / 分流 / 规则选项；编辑其他项目时将保留这些设置。";
         }
@@ -5473,6 +6064,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
                 ? profile.template
                 : editor.querySelector("[data-template]").value,
               ...(profile.template_json != null ? { template_json: profile.template_json } : {}),
+              ...(profile.template_yaml != null ? { template_yaml: profile.template_yaml } : {}),
               ...(profile.template_options != null ? { template_options: profile.template_options } : {}),
               node_filter: {
                 include_names: linesFromText(keywordValues.include),
@@ -5544,8 +6136,9 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
     }
 
     function profileTemplateLabel(profile) {
-      if (profile.template_json != null) return "自定义模板";
-      if (profile.template_options != null) return "自定义制作配置";
+      if (profile.custom_template_format === "yaml" || profile.template_yaml != null) return "自定义模板（mihomo）";
+      if (profile.custom_template_format === "json" || profile.template_json != null) return "自定义模板";
+      if (profile.has_template_options || profile.template_options != null) return "自定义制作配置";
       const value = String(profile.template || "phone");
       if (value.includes("mihomo-sub") || value.includes("mihomo_sub")) return "mihomo 多订阅配置";
       if (value.includes("mihomo")) return "mihomo 配置";
@@ -5827,7 +6420,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
         remoteSubscriptionLink.href = `${location.origin}/sub?${params.toString()}`;
         remoteSubscriptionLink.textContent = remoteSubscriptionLink.href;
         remoteLinkResult.hidden = false;
-        remoteLinkStatus.textContent = tt("链接已生成。注意：链接不再携带 API Key，部署启用鉴权时客户端无法直接用它拉取；请改用订阅管理中保存方案生成的 /s/ 短链接。");
+        remoteLinkStatus.textContent = tt("链接已生成。链接不携带 API Key，客户端拉取请使用已保存方案的 /s/ 短链接。");
         remoteLinkStatus.className = "status success";
       } catch (error) {
         remoteLinkStatus.textContent = error.message;
@@ -5852,8 +6445,13 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
           ? { contents: [...uploadedContents] }
           : { contents: [content.value] });
       if (template.value === "custom") {
-        if (!customTemplate) throw new Error("请上传并通过校验一个自定义 JSON 模板。");
-        payload.template_json = customTemplate;
+        if (customTemplate) {
+          payload.template_json = customTemplate;
+        } else if (customTemplateYaml) {
+          payload.template_yaml = customTemplateYaml;
+        } else {
+          throw new Error("请上传并通过校验一个自定义模板（JSON 或 YAML）。");
+        }
       } else if (template.value === "compose") {
         payload.template = baseTemplate.value;
         payload.template_options = collectTemplateOptions();
@@ -6035,7 +6633,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
   });
 
   function tt(text){try{return LANG==="en"?tr(text):text;}catch(e){return text;}}
-const I18N={"项目主页":"Project home","订阅转换 配置管理":"Subscription conversion & config management","订阅转换":"Subscription Converter","订阅管理":"Subscription Manager","配置方案":"Configuration Profiles","短链接":"Short Links","设置":"Settings","将 Clash / YAML / 订阅内容转换为 sing-box 配置，支持多订阅合并、节点筛选和高级规则。":"Convert Clash / YAML / subscription content to sing-box configuration, with multi-subscription merging, node filtering, and advanced rules.","配置转换":"Configuration conversion","来源":"Source","添加订阅链接、上传文件或直接粘贴配置。":"Add subscription URLs, upload files, or paste configuration directly.","订阅 URL":"Subscription URL","上传文件":"Upload file","粘贴配置":"Paste config","支持多个来源；转换接口沿用现有":"Multiple sources are supported; the conversion API remains","选择 YAML / TXT / JSON 文件":"Choose YAML / TXT / JSON files","可多次选择，内容会合并提交；总大小不超过 2 MiB。":"You can select files multiple times; contents are merged before submission. Total size must not exceed 2 MiB.","支持的来源":"Supported sources","HTTP / HTTPS 订阅 URL":"HTTP / HTTPS subscription URLs","YAML / TXT / JSON 文件":"YAML / TXT / JSON files","Base64 订阅内容":"Base64 subscription content","Sub URL":"Sub URLs","API 访问密钥":"API access key","留空表示无需鉴权":"Leave blank if authentication is not required","仅随请求发送，不写入 localStorage。":"Request-only · not stored in localStorage.","转换方案":"Conversion profile","选择客户端模板，或使用自定义配置。":"Choose a client template or use a custom configuration.","手机客户端":"Mobile clients","sing-box / 桌面 / 服务器":"sing-box / Desktop / server","sing-box / GUI / NekoBox":"sing-box / GUI / NekoBox","Momo 客户端配置":"Momo client configuration","自定义":"Custom","基于内置模板自由组合":"Build freely from the built-in template","sing-box 模板":"sing-box template","iPhone 配置":"iPhone configuration","Linux 配置":"Linux configuration","Windows 配置":"Windows configuration","Momo 配置":"Momo configuration","自定义制作配置":"Custom configuration","上传自定义模板":"Upload custom template","上传 JSON 模板":"Upload JSON template","验证后用于本次转换":"Validated and used for this conversion","自定义 JSON 模板文件":"Custom JSON template file","复制链接":"Copy link","节点处理":"Node processing","筛选节点并配置证书验证策略。":"Filter nodes and configure certificate verification.","包含关键词":"Include keywords","排除关键词":"Exclude keywords","节点筛选关键词":"Node filter keywords","证书验证":"Cert verification","证书验证策略":"Cert verification policy","选择节点类型":"Select node types","高级配置":"Advanced configuration","按分项展开配置，保持当前页面位置与操作状态。":"Expand each section while preserving the current page position and state.","分流组":"Route groups","规则集":"Rule sets","规则顺序":"Rule order","更多":"More","自定义配置制作":"Custom configuration builder","基础配置":"Base configuration","读取 / 刷新基础配置选项":"Load / refresh base configuration options","国内 DNS":"Domestic DNS","国际 DNS":"International DNS","自定义 DNS 服务器":"Custom DNS servers","标签":"Tag","类型":"Type","分类":"Category","服务器":"Server","端口":"Port","本地 DNS":"Local DNS","添加 DNS":"Add DNS","已选择的 DNS":"Selected DNS","匹配规则与顺序":"Matching rules & order","应用分流":"Application routing","出站":"Outbound","添加匹配规则":"Add matching rule","添加":"Add","添加自定义规则集链接":"Add custom rule-set URL","规则集名称":"Rule-set name","规则集链接":"Rule-set URL","规则集格式":"Rule-set format","规则集出站":"Rule-set outbound","添加规则集":"Add rule set","添加分流组":"Add route group","分流组名称":"Route group name","分流组规则集":"Route group rule sets","请填写分流组名称。":"Please enter a routing group name.","分流组名称只能包含字母、数字、下划线、连字符和点。":"Routing group names may contain only letters, numbers, underscores, hyphens, and dots.","分流组名称已存在：":"Routing group name already exists:","已添加分流组：":"Routing group added: ","规则集 / 匹配条件":"Rule set / match condition","出站（地区 / 手动自动）":"Outbound (region / manual / auto)","顺序 / 删除":"Order / delete","已选择手机客户端 · 等待转换":"Mobile client selected · Waiting for conversion","生成远程订阅链接":"Generate remote subscription link","开始转换":"Start conversion","配置预览":"Configuration preview","编辑选项":"Edit options","等待添加订阅来源":"Waiting for subscription sources","订阅源":"Sources","节点":"Nodes","输入来源":"Input source","粘贴 / 文件":"Paste / file","节点筛选":"Node filtering","未设置":"Not set","默认":"Default","证书策略":"Certificate policy","按节点类型":"By node type","出站配置":"Outbound configuration","模板":"Template","复制":"Copy","转换成功后将在此显示 sing-box 配置。":"The sing-box configuration will appear here after a successful conversion.","预览取自项目转换接口的真实响应；完整配置会同时下载为 JSON 文件。":"The preview uses the actual conversion API response; the complete configuration is also downloaded as a JSON file.","保存机场订阅、组合多个来源，并管理远程配置入口。":"Save subscriptions, combine multiple sources, and manage remote configuration endpoints.","订阅来源":"Subscription sources","添加机场地址，或选择已保存的订阅生成组合。":"Add a provider URL or select saved subscriptions to create a combined source.","添加订阅":"Add subscription","订阅名称":"Subscription name","订阅地址":"Subscription URL","已添加订阅":"Added subscriptions","已选择 0 项":"0 selected","带入远程订阅链接":"Use remote subscription link","生成组合订阅链接":"Generate combined subscription link","已保存订阅":"Saved subscriptions","刷新列表":"Refresh list","将当前订阅、模板与筛选选项保存为可复用的远程配置。":"Save the current subscriptions, template, and filters as a reusable remote configuration.","保存当前输入为订阅组合":"Save current input as a subscription bundle","使用当前来源、模板和筛选设置。":"Use the current source, template, and filter settings.","保存并生成短链接":"Save and generate short link","查看、编辑和删除已保存的远程 sing-box 配置入口。":"View, edit, and delete saved remote sing-box configuration endpoints.","刷新":"Refresh","管理本地界面偏好与本次会话的 API 访问密钥。":"Manage local UI preferences and the API access key for this session.","主题":"Theme","浅色":"Light","深色":"Dark","跟随系统":"System","API Key 在转换页“来源”卡片中填写，只随请求发送，不会写入本地存储。":"Enter the API key in the “Source” card on the conversion page. It is sent only with requests and is not stored locally.","项目作者：":"Project author:","订阅链接可能包含私密凭据。请仅在可信环境中部署；公网开放服务前应配置身份验证与访问控制。":"Subscription URLs may contain private credentials. Deploy only in trusted environments; configure authentication and access control before exposing the service publicly.","不修改":"Unchanged","验证":"Verify","不验证":"Do not verify","阿里云 DNS（DoH）":"Alibaba Cloud DNS (DoH)","腾讯 DNSPod（DoH）":"Tencent DNSPod (DoH)","阿里云 DNS（DoT）":"Alibaba Cloud DNS (DoT)","腾讯 DNSPod（UDP）":"Tencent DNSPod (UDP)","＋ 自定义添加…":"+ Add custom…","＋ 添加自定义名称…":"+ Add custom name…","＋ 添加自定义规则集链接…":"+ Add custom rule-set URL…","默认代理":"Default proxy","匹配规则":"Matching rule","默认出站":"Default outbound","上移":"Move up","下移":"Move down","移除":"Remove","无规则集":"No rule set","正在读取基础配置选项…":"Loading base configuration options…","读取配置选项失败。":"Failed to load configuration options.","读取失败。":"Loading failed.","请先读取基础配置选项。":"Please load the base configuration options first.","请填写自定义匹配规则名称。":"Please enter a custom matching rule name.","自定义名称只能包含字母、数字、下划线、连字符和点。":"Custom names may contain only letters, numbers, underscores, hyphens, and dots.","切换深色模式":"Toggle dark mode","每行一个订阅地址\nhttps://example.com/subscribe":"One subscription URL per line\nhttps://example.com/subscribe","粘贴 Clash YAML、Base64 订阅，或 VMess / VLESS / Trojan / SS / Hysteria2 / TUIC URI":"Paste Clash YAML, a Base64 subscription, or VMess / VLESS / Trojan / SS / Hysteria2 / TUIC URI","节点名称关键词筛选":"Node name keyword filter","例如：JP, SG, HK":"Example: JP, SG, HK","例如：流量, 到期, 剩余":"Example: traffic, expired, remaining","新增应用分流名称":"New application routing name","自定义应用分流名称":"Custom application routing name","如 custom-dns":"e.g. custom-dns","DNS 服务器地址":"DNS server address","1.1.1.1 或域名":"1.1.1.1 or domain","可选":"Optional","DNS 服务器端口":"DNS server port","/dns-query":"/dns-query","DoH 路径":"DoH path","例如 geosite-example":"Example: geosite-example","组合名称":"Bundle name","例如：日本机场":"Example: Japan provider","例如：手机日常线路":"Example: daily mobile routes","Clash / Mihomo 客户端配置":"Clash / Mihomo client configuration","DNS 分类":"DNS categories","mihomo 多订阅":"Mihomo multi-subscription","mihomo 多订阅配置":"Mihomo multi-subscription configuration","mihomo 模板使用其内置分流与 DNS 配置，下方 sing-box 专属高级配置不适用；节点筛选与证书策略仍可使用。":"The mihomo template uses its built-in routing and DNS configuration; the sing-box-only advanced options below do not apply. Node filtering and certificate policy still apply.","mihomo 配置":"Mihomo configuration","proxy-providers 实时回源，需保存为方案":"proxy-providers with live fetching; must be saved as a profile","中文":"中文","主导航":"Main navigation","保存当前订阅组合":"Save current subscription bundle","关于":"About","匹配规则出站":"Match rule outbound","匹配规则规则集":"Match rule rule set","取消":"Cancel","可以多选要保留的服务器，每类最多选择两项。":"You can select multiple servers to keep, at most two per category.","名称":"Name","国内 DNS 多选":"Domestic DNS multi-select","国际 DNS 多选":"International DNS multi-select","在此选择具体应用分流名称、规则集和目标出站，添加后可调整匹配优先顺序。地区选择仅作为目标出站，不会出现在应用名称中。":"Choose application routing names, rule sets, and target outbounds here; after adding, you can adjust match priority. Region choices are only target outbounds and do not appear in application names.","客户端拉取":"Client pulling","客户端拉取请使用订阅管理中保存方案生成的 /s/ 短链接（链接自带令牌，不再携带 API Key）。管理操作请先在右上角登录。":"For client pulling, use the /s/ short link generated by a saved profile in Subscription Manager (the link carries its own token, not the API Key). Sign in at the top right for management actions.","已登录":"Signed in","应用分流名称":"Application routing name","最小要求：JSON 根节点为对象，且包含数组类型的":"Minimum requirement: the JSON root must be an object containing an array-typed","格式":"Format","添加和选择机场订阅":"Add and select provider subscriptions","添加应用":"Add application","登录":"Sign in","登录后换取 30 天会话 cookie，管理操作不必每次输密钥；密钥不写入 localStorage。":"Signing in exchanges the key for a 30-day session cookie, so management actions do not need the key every time; the key is never written to localStorage.","自定义 DNS 标签":"Custom DNS tag","自定义 DNS 类型":"Custom DNS type","自定义 DNS 类型分类":"Custom DNS category","自定义规则集出站":"Custom rule set outbound","自定义规则集标签":"Custom rule set tag","自定义规则集链接":"Custom rule set URL","节点关键词类型":"Node keyword type","节点筛选、证书策略与高级配置（可选）":"Node filtering, certificate policy, and advanced configuration (optional)","语言":"Language","转换":"Convert","退出":"Sign out","选择 mihomo 模板":"Choose a mihomo template","选择 sing-box 模板":"Choose a sing-box template","选择已添加订阅":"Select added subscriptions","链接":"URL","预览取自项目转换接口的真实响应；完整配置会同时下载为配置文件。":"The preview uses the actual conversion API response; the complete configuration is also downloaded as a file.","高级选项":"Advanced options","高级配置分项":"Advanced configuration sections","；数组项须为对象。":"; every array item must be an object.","将 Clash / YAML / 订阅内容转换为 sing-box 或 mihomo 配置，支持多订阅合并、节点筛选和高级规则。":"Convert Clash / YAML / subscription content to sing-box or mihomo configuration, with multi-subscription merging, node filtering, and advanced rules.","请先在右上角登录":"Please sign in at the top right first","请先填写 API 访问密钥再登录。":"Enter the API access key before signing in.","登录失败，请检查 API 访问密钥。":"Sign-in failed. Check the API access key.","登录失败。":"Sign-in failed.","服务端未启用鉴权，无需登录":"The server has no authentication enabled; no sign-in needed","已登录：本浏览器 30 天内管理操作凭会话 cookie 进行。":"Signed in: management actions in this browser use the session cookie for 30 days.","已退出，会话 cookie 已清除。":"Signed out; the session cookie has been cleared.","令牌已重置：新链接已复制，旧链接已失效。":"Token reset: the new link has been copied; the old link no longer works.","请先在右上角登录后管理已保存的订阅。":"Sign in at the top right to manage saved subscriptions.","多订阅模板需保存为方案后使用：请在配置方案页保存当前输入，再通过 /s/ 短链接拉取。":"The multi-subscription template must be saved as a profile first: save the current input on the Configuration Profiles page, then pull it via the /s/ short link.","转换成功，配置已下载。":"Conversion succeeded; the configuration has been downloaded.","预览已复制。":"Preview copied.","复制配置预览":"Copy configuration preview","复制远程配置链接":"Copy remote configuration link","令牌已重置，复制新链接（旧链接已失效）":"Token reset — copy the new link (the old link no longer works)","重置令牌":"Reset token","去保存方案":"Save a profile","还没有保存的订阅配置。":"No saved subscription profiles yet.","添加订阅后可在此选择。":"Added subscriptions can be selected here.","机场订阅":"Provider subscription","文本订阅":"Text subscription","自定义模板":"Custom template","正在转换…":"Converting…","正在读取订阅列表…":"Loading subscription list…","订阅配置已更新。":"Subscription profile updated.","订阅配置已删除。":"Subscription profile deleted.","短链接已复制。":"Short link copied.","复制短链接":"Copy short link","编辑":"Edit","删除":"Delete","订阅管理请求失败。":"Subscription management request failed.","请填写订阅名称和有效的订阅地址。":"Enter a subscription name and a valid subscription URL.","请先填写订阅组合名称。":"Enter a name for the subscription bundle first.","远程订阅 URL":"Remote subscription URL","本地文件":"Local file","已设置关键词":"Keywords set","模板默认":"Template default","sing-box 配置":"sing-box configuration","转换成功后将在此显示 mihomo 配置。":"The mihomo configuration will appear here after a successful conversion.","订阅链接":"Subscription URL","YAML 内容（用单独一行 --- 分隔多份）":"YAML content (separate multiple documents with a line containing only ---)","保留名称关键词":"Include name keywords","排除名称关键词":"Exclude name keywords","来源类型":"Source type","保存修改":"Save changes","删除此订阅链接":"Delete this subscription link","添加订阅链接":"Add subscription URL","粘贴 Clash YAML 或 URI 订阅":"Paste Clash YAML or a URI subscription","远程订阅链接已复制。":"Remote subscription link copied.","复制远程订阅链接":"Copy remote subscription link","链接已生成。注意：链接不再携带 API Key，部署启用鉴权时客户端无法直接用它拉取；请改用订阅管理中保存方案生成的 /s/ 短链接。":"The link has been generated. Note: the link no longer carries the API Key; when the deployment has authentication enabled, clients cannot pull with it directly — use the /s/ short link from a saved profile in Subscription Manager instead.","·\n      订阅链接可能包含私密凭据。请仅在可信环境中部署；公网开放服务前应配置身份验证与访问控制。":"·\n      Subscription URLs may contain private credentials. Deploy only in trusted environments; configure authentication and access control before exposing the service publicly.","全选":"Select all","反选":"Invert selection"};const A=["placeholder","title","aria-label"],T=new WeakMap(),E=new WeakMap();let LANG=localStorage.getItem("Sub2sb-language")||"zh";
+const I18N={"项目主页":"Project home","订阅转换 配置管理":"Subscription conversion & config management","订阅转换":"Subscription Converter","订阅管理":"Subscription Manager","配置方案":"Configuration Profiles","短链接":"Short Links","设置":"Settings","将 Clash / YAML / 订阅内容转换为 sing-box 配置，支持多订阅合并、节点筛选和高级规则。":"Convert Clash / YAML / subscription content to sing-box configuration, with multi-subscription merging, node filtering, and advanced rules.","配置转换":"Configuration conversion","来源":"Source","添加订阅链接、上传文件或直接粘贴配置。":"Add subscription URLs, upload files, or paste configuration directly.","订阅 URL":"Subscription URL","上传文件":"Upload file","粘贴配置":"Paste config","支持多个来源；转换接口沿用现有":"Multiple sources are supported; the conversion API remains","选择 YAML / TXT / JSON 文件":"Choose YAML / TXT / JSON files","可多次选择，内容会合并提交；总大小不超过 2 MiB。":"You can select files multiple times; contents are merged before submission. Total size must not exceed 2 MiB.","支持的来源":"Supported sources","HTTP / HTTPS 订阅 URL":"HTTP / HTTPS subscription URLs","YAML / TXT / JSON 文件":"YAML / TXT / JSON files","Base64 订阅内容":"Base64 subscription content","Sub URL":"Sub URLs","API 访问密钥":"API access key","留空表示无需鉴权":"Leave blank if authentication is not required","仅随请求发送，不写入 localStorage。":"Request-only · not stored in localStorage.","转换方案":"Conversion profile","选择客户端模板，或使用自定义配置。":"Choose a client template or use a custom configuration.","手机客户端":"Mobile clients","sing-box / 桌面 / 服务器":"sing-box / Desktop / server","sing-box / GUI / NekoBox":"sing-box / GUI / NekoBox","Momo 客户端配置":"Momo client configuration","自定义":"Custom","基于内置模板自由组合":"Build freely from the built-in template","sing-box 模板":"sing-box template","iPhone 配置":"iPhone configuration","Linux 配置":"Linux configuration","Windows 配置":"Windows configuration","Momo 配置":"Momo configuration","自定义制作配置":"Custom configuration","上传自定义模板":"Upload custom template","验证后用于本次转换":"Validated and used for this conversion","自定义模板文件（JSON / YAML）":"Custom template file (JSON / YAML)","复制链接":"Copy link","节点处理":"Node processing","筛选节点并配置证书验证策略。":"Filter nodes and configure certificate verification.","包含关键词":"Include keywords","排除关键词":"Exclude keywords","节点筛选关键词":"Node filter keywords","证书验证":"Cert verification","证书验证策略":"Cert verification policy","选择节点类型":"Select node types","高级配置":"Advanced configuration","按分项展开配置，保持当前页面位置与操作状态。":"Expand each section while preserving the current page position and state.","分流组":"Route groups","规则集":"Rule sets","规则顺序":"Rule order","更多":"More","自定义配置制作":"Custom configuration builder","基础配置":"Base configuration","读取 / 刷新基础配置选项":"Load / refresh base configuration options","国内 DNS":"Domestic DNS","国际 DNS":"International DNS","自定义 DNS 服务器":"Custom DNS servers","标签":"Tag","类型":"Type","分类":"Category","服务器":"Server","端口":"Port","本地 DNS":"Local DNS","添加 DNS":"Add DNS","已选择的 DNS":"Selected DNS","匹配规则与顺序":"Matching rules & order","应用分流":"Application routing","出站":"Outbound","添加匹配规则":"Add matching rule","添加":"Add","添加自定义规则集链接":"Add custom rule-set URL","规则集名称":"Rule-set name","规则集链接":"Rule-set URL","规则集格式":"Rule-set format","规则集出站":"Rule-set outbound","添加规则集":"Add rule set","添加分流组":"Add route group","分流组名称":"Route group name","分流组规则集":"Route group rule sets","请填写分流组名称。":"Please enter a routing group name.","分流组名称只能包含字母、数字、下划线、连字符和点。":"Routing group names may contain only letters, numbers, underscores, hyphens, and dots.","分流组名称已存在：":"Routing group name already exists:","已添加分流组：":"Routing group added: ","规则集 / 匹配条件":"Rule set / match condition","出站（地区 / 手动自动）":"Outbound (region / manual / auto)","顺序 / 删除":"Order / delete","已选择手机客户端 · 等待转换":"Mobile client selected · Waiting for conversion","生成远程订阅链接":"Generate remote subscription link","开始转换":"Start conversion","配置预览":"Configuration preview","编辑选项":"Edit options","等待添加订阅来源":"Waiting for subscription sources","订阅源":"Sources","节点":"Nodes","输入来源":"Input source","粘贴 / 文件":"Paste / file","节点筛选":"Node filtering","未设置":"Not set","默认":"Default","证书策略":"Certificate policy","按节点类型":"By node type","出站配置":"Outbound configuration","模板":"Template","复制":"Copy","转换成功后将在此显示 sing-box 配置。":"The sing-box configuration will appear here after a successful conversion.","预览取自项目转换接口的真实响应；完整配置会同时下载为 JSON 文件。":"The preview uses the actual conversion API response; the complete configuration is also downloaded as a JSON file.","保存机场订阅、组合多个来源，并管理远程配置入口。":"Save subscriptions, combine multiple sources, and manage remote configuration endpoints.","订阅来源":"Subscription sources","添加机场地址，或选择已保存的订阅生成组合。":"Add a provider URL or select saved subscriptions to create a combined source.","添加订阅":"Add subscription","订阅名称":"Subscription name","订阅地址":"Subscription URL","已添加订阅":"Added subscriptions","已选择 0 项":"0 selected","带入远程订阅链接":"Use remote subscription link","生成组合订阅链接":"Generate combined subscription link","已保存订阅":"Saved subscriptions","刷新列表":"Refresh list","将当前订阅、模板与筛选选项保存为可复用的远程配置。":"Save the current subscriptions, template, and filters as a reusable remote configuration.","保存当前输入为订阅组合":"Save current input as a subscription bundle","使用当前来源、模板和筛选设置。":"Use the current source, template, and filter settings.","保存并生成短链接":"Save and generate short link","查看、编辑和删除已保存的远程 sing-box 配置入口。":"View, edit, and delete saved remote sing-box configuration endpoints.","刷新":"Refresh","管理本地界面偏好与本次会话的 API 访问密钥。":"Manage local UI preferences and the API access key for this session.","主题":"Theme","浅色":"Light","深色":"Dark","跟随系统":"System","API Key 在转换页“来源”卡片中填写，只随请求发送，不会写入本地存储。":"Enter the API key in the “Source” card on the conversion page. It is sent only with requests and is not stored locally.","项目作者：":"Project author:","订阅链接可能包含私密凭据。请仅在可信环境中部署；公网开放服务前应配置身份验证与访问控制。":"Subscription URLs may contain private credentials. Deploy only in trusted environments; configure authentication and access control before exposing the service publicly.","不修改":"Unchanged","验证":"Verify","不验证":"Do not verify","阿里云 DNS（DoH）":"Alibaba Cloud DNS (DoH)","腾讯 DNSPod（DoH）":"Tencent DNSPod (DoH)","阿里云 DNS（DoT）":"Alibaba Cloud DNS (DoT)","腾讯 DNSPod（UDP）":"Tencent DNSPod (UDP)","＋ 自定义添加…":"+ Add custom…","＋ 添加自定义名称…":"+ Add custom name…","＋ 添加自定义规则集链接…":"+ Add custom rule-set URL…","默认代理":"Default proxy","匹配规则":"Matching rule","默认出站":"Default outbound","上移":"Move up","下移":"Move down","移除":"Remove","无规则集":"No rule set","正在读取基础配置选项…":"Loading base configuration options…","读取配置选项失败。":"Failed to load configuration options.","读取失败。":"Loading failed.","请先读取基础配置选项。":"Please load the base configuration options first.","请填写自定义匹配规则名称。":"Please enter a custom matching rule name.","自定义名称只能包含字母、数字、下划线、连字符和点。":"Custom names may contain only letters, numbers, underscores, hyphens, and dots.","切换深色模式":"Toggle dark mode","每行一个订阅地址\nhttps://example.com/subscribe":"One subscription URL per line\nhttps://example.com/subscribe","粘贴 Clash YAML、Base64 订阅，或 VMess / VLESS / Trojan / SS / Hysteria2 / TUIC URI":"Paste Clash YAML, a Base64 subscription, or VMess / VLESS / Trojan / SS / Hysteria2 / TUIC URI","节点名称关键词筛选":"Node name keyword filter","例如：JP, SG, HK":"Example: JP, SG, HK","例如：流量, 到期, 剩余":"Example: traffic, expired, remaining","新增应用分流名称":"New application routing name","自定义应用分流名称":"Custom application routing name","如 custom-dns":"e.g. custom-dns","DNS 服务器地址":"DNS server address","1.1.1.1 或域名":"1.1.1.1 or domain","可选":"Optional","DNS 服务器端口":"DNS server port","/dns-query":"/dns-query","DoH 路径":"DoH path","例如 geosite-example":"Example: geosite-example","组合名称":"Bundle name","例如：日本机场":"Example: Japan provider","例如：手机日常线路":"Example: daily mobile routes","Clash / Mihomo 客户端配置":"Clash / Mihomo client configuration","DNS 分类":"DNS categories","mihomo 多订阅":"Mihomo multi-subscription","mihomo 多订阅配置":"Mihomo multi-subscription configuration","mihomo 模板使用内置分流与 DNS 配置；如需自定义，请选「自定义」并以 mihomo 为基础模板。节点筛选与证书策略仍可使用。":"The mihomo template uses its built-in routing and DNS configuration. To customize it, choose Custom and use mihomo as the base template. Node filtering and certificate policy still apply.","mihomo 配置":"Mihomo configuration","proxy-providers 实时回源，需保存为方案":"proxy-providers with live fetching; must be saved as a profile","中文":"中文","主导航":"Main navigation","保存当前订阅组合":"Save current subscription bundle","关于":"About","匹配规则出站":"Match rule outbound","匹配规则规则集":"Match rule rule set","取消":"Cancel","可以多选要保留的服务器，每类最多选择两项。":"You can select multiple servers to keep, at most two per category.","名称":"Name","国内 DNS 多选":"Domestic DNS multi-select","国际 DNS 多选":"International DNS multi-select","在此选择具体应用分流名称、规则集和目标出站，添加后可调整匹配优先顺序。地区选择仅作为目标出站，不会出现在应用名称中。":"Choose application routing names, rule sets, and target outbounds here; after adding, you can adjust match priority. Region choices are only target outbounds and do not appear in application names.","客户端拉取":"Client pulling","客户端拉取使用已保存方案的 /s/ 短链接，链接自带令牌。":"Client pulling uses the /s/ short link of a saved profile; the link carries its own token.","管理操作请先在右上角登录。":"Sign in at the top right for management actions.","已登录":"Signed in","应用分流名称":"Application routing name","JSON 模板（sing-box）：根节点为对象，且包含数组类型的":"JSON template (sing-box): the root must be an object containing an array-typed","格式":"Format","添加和选择机场订阅":"Add and select provider subscriptions","添加应用":"Add application","登录":"Sign in","登录后换取 30 天会话 cookie，管理操作不必每次输密钥；密钥不写入 localStorage。":"Signing in exchanges the key for a 30-day session cookie, so management actions do not need the key every time; the key is never written to localStorage.","自定义 DNS 标签":"Custom DNS tag","自定义 DNS 类型":"Custom DNS type","自定义 DNS 类型分类":"Custom DNS category","自定义规则集出站":"Custom rule set outbound","自定义规则集标签":"Custom rule set tag","自定义规则集链接":"Custom rule set URL","节点关键词类型":"Node keyword type","节点筛选、证书策略与高级配置（可选）":"Node filtering, certificate policy, and advanced configuration (optional)","语言":"Language","转换":"Convert","退出":"Sign out","选择 mihomo 模板":"Choose a mihomo template","选择 sing-box 模板":"Choose a sing-box template","选择已添加订阅":"Select added subscriptions","链接":"URL","预览取自项目转换接口的真实响应；完整配置会同时下载为配置文件。":"The preview uses the actual conversion API response; the complete configuration is also downloaded as a file.","高级选项":"Advanced options","高级配置分项":"Advanced configuration sections","，数组项须为对象。":", and every array item must be an object.","YAML 模板（mihomo）：根节点为对象；":"YAML template (mihomo): the root must be an object;"," 若存在须为对象数组。":" must be arrays of objects when present.","将 Clash / YAML / 订阅内容转换为 sing-box 或 mihomo 配置，支持多订阅合并、节点筛选和高级规则。":"Convert Clash / YAML / subscription content to sing-box or mihomo configuration, with multi-subscription merging, node filtering, and advanced rules.","请先在右上角登录":"Please sign in at the top right first","请先填写 API 访问密钥再登录。":"Enter the API access key before signing in.","登录失败，请检查 API 访问密钥。":"Sign-in failed. Check the API access key.","登录失败。":"Sign-in failed.","服务端未启用鉴权，无需登录":"The server has no authentication enabled; no sign-in needed","已登录：本浏览器 30 天内管理操作凭会话 cookie 进行。":"Signed in: management actions in this browser use the session cookie for 30 days.","已退出，会话 cookie 已清除。":"Signed out; the session cookie has been cleared.","令牌已重置：新链接已复制，旧链接已失效。":"Token reset: the new link has been copied; the old link no longer works.","请先在右上角登录后管理已保存的订阅。":"Sign in at the top right to manage saved subscriptions.","多订阅模板需保存为方案后使用：请在配置方案页保存当前输入，再通过 /s/ 短链接拉取。":"The multi-subscription template must be saved as a profile first: save the current input on the Configuration Profiles page, then pull it via the /s/ short link.","转换成功，配置已下载。":"Conversion succeeded; the configuration has been downloaded.","预览已复制。":"Preview copied.","复制配置预览":"Copy configuration preview","复制远程配置链接":"Copy remote configuration link","令牌已重置，复制新链接（旧链接已失效）":"Token reset — copy the new link (the old link no longer works)","重置令牌":"Reset token","去保存方案":"Save a profile","还没有保存的订阅配置。":"No saved subscription profiles yet.","添加订阅后可在此选择。":"Added subscriptions can be selected here.","机场订阅":"Provider subscription","文本订阅":"Text subscription","自定义模板":"Custom template","正在转换…":"Converting…","正在读取订阅列表…":"Loading subscription list…","订阅配置已更新。":"Subscription profile updated.","订阅配置已删除。":"Subscription profile deleted.","短链接已复制。":"Short link copied.","复制短链接":"Copy short link","编辑":"Edit","删除":"Delete","订阅管理请求失败。":"Subscription management request failed.","请填写订阅名称和有效的订阅地址。":"Enter a subscription name and a valid subscription URL.","请先填写订阅组合名称。":"Enter a name for the subscription bundle first.","远程订阅 URL":"Remote subscription URL","本地文件":"Local file","已设置关键词":"Keywords set","模板默认":"Template default","sing-box 配置":"sing-box configuration","转换成功后将在此显示 mihomo 配置。":"The mihomo configuration will appear here after a successful conversion.","订阅链接":"Subscription URL","YAML 内容（用单独一行 --- 分隔多份）":"YAML content (separate multiple documents with a line containing only ---)","保留名称关键词":"Include name keywords","排除名称关键词":"Exclude name keywords","来源类型":"Source type","保存修改":"Save changes","删除此订阅链接":"Delete this subscription link","添加订阅链接":"Add subscription URL","粘贴 Clash YAML 或 URI 订阅":"Paste Clash YAML or a URI subscription","远程订阅链接已复制。":"Remote subscription link copied.","复制远程订阅链接":"Copy remote subscription link","链接已生成。链接不携带 API Key，客户端拉取请使用已保存方案的 /s/ 短链接。":"The link has been generated. It does not carry the API Key; for client pulling, use the /s/ short link from a saved profile.","·\n      订阅链接可能包含私密凭据。请仅在可信环境中部署；公网开放服务前应配置身份验证与访问控制。":"·\n      Subscription URLs may contain private credentials. Deploy only in trusted environments; configure authentication and access control before exposing the service publicly.","mihomo 自定义":"Mihomo customization","调整 DNS、功能组与模板规则集；结构组与默认代理固定保留。":"Adjust DNS, functional groups, and template rule sets; structural groups and the default proxy are always kept.","功能组":"Functional groups","模板规则集":"Template rule sets","固定":"Fixed","必选":"Required","国际 DNS 经默认代理组解析，条目会自动添加 #默认代理 后缀。":"International DNS is resolved through the default proxy group; entries automatically get the #默认代理 suffix.","增强模式":"Enhanced mode","国内":"Domestic","国际":"International","未选择，使用模板默认 DNS。":"None selected; the template default DNS will be used.","高级":"Advanced","自定义模板（mihomo）":"Custom template (mihomo)","https://dns.example.com/dns-query 或 IP 地址":"https://dns.example.com/dns-query or an IP address","自定义 DNS 地址":"Custom DNS address","mihomo 自定义 DNS 地址":"Mihomo custom DNS address","mihomo DNS 分类":"Mihomo DNS categories","mihomo 国内 DNS 多选":"Mihomo domestic DNS multi-select","mihomo 国际 DNS 多选":"Mihomo international DNS multi-select","mihomo 自定义 DNS 分类":"Mihomo custom DNS category","mihomo DNS 增强模式":"Mihomo DNS enhanced mode","该 DNS 已在列表中。":"This DNS entry is already in the list.","DNS 地址必须是 https:// DoH 地址或 IP 地址。":"The DNS address must be an https:// DoH address or an IP address.","DoH 地址格式不正确。":"The DoH address is malformed.","DoH 地址缺少主机名。":"The DoH address is missing a host name.","请输入 https:// DoH 地址或 IP 地址；其它类型请展开「高级」填写。":"Enter an https:// DoH address or an IP address; for other types, expand Advanced and fill in the fields.","文件内容是 JSON，请改用 .json 文件上传。":"The file content is JSON; upload it as a .json file instead.","未在文件中找到 YAML 顶层键，请确认文件是 mihomo YAML 模板。":"No YAML top-level key was found in the file; make sure it is a mihomo YAML template.","全选":"Select all","反选":"Invert selection"};const A=["placeholder","title","aria-label"],T=new WeakMap(),E=new WeakMap();let LANG=localStorage.getItem("Sub2sb-language")||"zh";
 function tr(v){if(!v)return v;if(I18N[v])return I18N[v];return v
 .replace(/^转换成功：(\d+) 个节点，配置已下载。$/,"Conversion successful: $1 nodes; configuration downloaded.")
 .replace(/^转换失败，请检查输入内容。$/,"Conversion failed. Please check the input.")
@@ -6066,6 +6664,10 @@ function tr(v){if(!v)return v;if(I18N[v])return I18N[v];return v
 .replace(/^已添加匹配规则名称：(.+)$/,"Match rule name added: $1")
 .replace(/^匹配规则名称已存在：(.+)$/,"Match rule name already exists: $1")
 .replace(/^每类最多选择 (\d+) 项 DNS，已保留前两项。$/,"At most $1 DNS entries per category; the first two were kept.")
+.replace(/^每类 DNS 最多 (\d+) 项，请先移除该分类中的一项。$/,"At most $1 DNS entries per category; remove one entry in this category first.")
+.replace(/^mihomo 自定义：DNS 国内 (\d+)\/(\d+)、国际 (\d+)\/(\d+)，策略组保留 (\d+)\/(\d+)，规则集保留 (\d+)\/(\d+)。$/,"Mihomo customization: DNS domestic $1/$2, international $3/$4; $5/$6 proxy groups kept, $7/$8 rule sets kept.")
+.replace(/^已选择预置 DNS：(.+)$/,"Preset DNS selected: $1")
+.replace(/^请填写 DNS 服务器地址（https:\/\/ DoH 地址或 IP 地址）。$/,"Enter a DNS server address (an https:// DoH address or an IP address).")
 .replace(/^(.+) · (\d+) 条链接$/,"$1 · $2 links")
 .replace(/^(机场订阅|文本订阅) · (\d+) 个来源 · (.+?)( · \d{4}-\d{2}-\d{2})?$/,(m,t,n,label,date)=>(I18N[t]||t)+" · "+n+(n==="1"?" source":" sources")+" · "+(I18N[label]||label)+(date||""));}
 function applyLanguage(lang){LANG=lang==="en"?"en":"zh";localStorage.setItem("Sub2sb-language",LANG);const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),ns=[];while(w.nextNode()){const n=w.currentNode;if(n.parentElement&&!["SCRIPT","STYLE"].includes(n.parentElement.tagName))ns.push(n);}for(const n of ns){if(!T.has(n)){const raw=n.nodeValue||"",key=raw.trim();if(key&&/[\u4e00-\u9fff]/.test(key))T.set(n,raw);}const raw=T.get(n);if(raw){const key=raw.trim();n.nodeValue=raw.replace(key,LANG==="en"?tr(key):key);}}for(const el of document.querySelectorAll("[placeholder],[title],[aria-label]"))for(const a of A){if(el.hasAttribute(a)){let s=E.get(el);if(!s){s={};E.set(el,s)}if(!(a in s))s[a]=el.getAttribute(a);el.setAttribute(a,LANG==="en"?tr(s[a]):s[a]);}}document.documentElement.lang=LANG==="en"?"en":"zh-CN";document.title=LANG==="en"?"Sub2sb · sing-box Converter":"Sub2sb · sing-box 配置转换";const s=document.querySelector("#language-switcher");if(s){s.querySelector(".language-label").textContent=LANG==="en"?"English":"中文";s.setAttribute("aria-label",LANG==="en"?"Language":"语言");}document.querySelectorAll(".language-option").forEach(o=>o.classList.toggle("active",o.dataset.language===LANG));}

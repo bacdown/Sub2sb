@@ -21,6 +21,10 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from converter import convert_contents
+from mihomo_options import (
+    apply_mihomo_options as _apply_mihomo_options,
+    get_mihomo_options as _mihomo_options,
+)
 from remote_subscription import fetch_remote_subscription
 from sub2mihomo import (
     PROVIDER_TEMPLATE_ID,
@@ -28,6 +32,7 @@ from sub2mihomo import (
     convert_content_to_provider_yaml,
     convert_contents_to_mihomo_text,
     dump_mihomo_yaml,
+    load_custom_template_yaml as _load_custom_template_yaml,
 )
 from subscription_utils import SubscriptionFetchError, collect_subscription_urls
 from subscription_lab import (
@@ -181,6 +186,23 @@ def convert_request(payload):
 
     template_options = None
     template_metadata = None
+    if "template_yaml" in payload:
+        if "template" in payload:
+            raise ValueError("template 与 template_yaml 不能同时使用")
+        if "template_json" in payload:
+            raise ValueError("template_json 与 template_yaml 不能同时使用")
+        if "template_options" in payload:
+            raise ValueError("template_yaml 不能与 template_options 同时使用")
+        template = _load_custom_template_yaml(payload["template_yaml"])
+        text, node_count, notes = convert_contents_to_mihomo_text(
+            contents, template, node_filter=payload.get("node_filter")
+        )
+        return {
+            "format": "mihomo",
+            "config": text,
+            "node_count": node_count,
+            "notes": notes,
+        }
     if "template_json" in payload:
         if "template" in payload:
             raise ValueError("template 与 template_json 不能同时使用")
@@ -196,9 +218,13 @@ def convert_request(payload):
             # 本入口是内容型转换，mihomo-sub 只能经已保存方案使用
             raise ValueError(PROVIDER_SAVE_FIRST_ERROR)
         if named_template_id is not None and _template_format(template_name) == "mihomo":
-            if "template_options" in payload:
-                raise ValueError("mihomo 模板不支持 template_options")
             template = _load_named_template(template_name)
+            if payload.get("template_options") is not None:
+                if not isinstance(payload["template_options"], dict):
+                    raise ValueError("template_options 必须是对象")
+                template = _apply_mihomo_options(
+                    template, payload["template_options"]
+                )
             text, node_count, notes = convert_contents_to_mihomo_text(
                 contents, template, node_filter=payload.get("node_filter")
             )
@@ -265,7 +291,8 @@ def _request_with_remote_urls(payload):
         **{
             key: value
             for key, value in payload.items()
-            if key in ("template", "template_json", "template_options", "node_filter")
+            if key
+            in ("template", "template_json", "template_yaml", "template_options", "node_filter")
         },
     }
 
@@ -457,9 +484,14 @@ class handler(BaseHTTPRequestHandler):
             template_name = (params.get("template") or [DEFAULT_TEMPLATE])[0]
             if _payload_template_id({"template": template_name}) == PROVIDER_TEMPLATE_ID:
                 raise ValueError(PROVIDER_SAVE_FIRST_ERROR)
-            payload = _request_with_remote_urls(
-                {"urls": urls, "template": template_name}
-            )
+            request_payload = {"urls": urls, "template": template_name}
+            options_param = (params.get("options") or [None])[0]
+            if options_param:
+                try:
+                    request_payload["template_options"] = json.loads(options_param)
+                except json.JSONDecodeError as exc:
+                    raise ValueError("options 参数必须是 JSON 对象") from exc
+            payload = _request_with_remote_urls(request_payload)
             result = convert_request(payload)
             if result.get("format") == "mihomo":
                 self._send_yaml(result["config"], "mihomo.yaml")
@@ -506,6 +538,14 @@ class handler(BaseHTTPRequestHandler):
             "source_type": source,
             "source_count": len(profile[source]),
             "template": profile.get("template", "phone"),
+            "custom_template_format": (
+                "yaml"
+                if "template_yaml" in profile
+                else "json"
+                if "template_json" in profile
+                else None
+            ),
+            "has_template_options": "template_options" in profile,
             "node_filter": profile.get("node_filter", {}),
             "created_at": profile["created_at"],
             "updated_at": profile["updated_at"],
@@ -581,6 +621,10 @@ class handler(BaseHTTPRequestHandler):
                 if "urls" not in profile:
                     raise ValueError("mihomo-sub 模板的订阅配置必须使用订阅链接来源")
                 template = _load_named_template(profile.get("template", "phone"))
+                if profile.get("template_options") is not None:
+                    template = _apply_mihomo_options(
+                        template, profile["template_options"]
+                    )
                 base = self._base_url()
                 endpoint_urls = [
                     f"{base}/s/{profile_id}/provider/{index}"
@@ -601,7 +645,9 @@ class handler(BaseHTTPRequestHandler):
                 "contents": contents,
                 "node_filter": profile.get("node_filter", {}),
             }
-            if "template_json" in profile:
+            if "template_yaml" in profile:
+                payload["template_yaml"] = profile["template_yaml"]
+            elif "template_json" in profile:
                 payload["template_json"] = profile["template_json"]
             else:
                 payload["template"] = profile.get("template", "phone")
@@ -676,23 +722,10 @@ class handler(BaseHTTPRequestHandler):
             try:
                 template = _load_named_template(template_name)
                 if _template_format(template_name) == "mihomo":
-                    # template_options 是 sing-box 模板概念；mihomo 模板
-                    # 只回格式与分组名，保持响应外形与 sing-box 版一致
-                    self._send_json(
-                        200,
-                        {
-                            "format": "mihomo",
-                            "template": _resolve_template_name(template_name),
-                            "groups": [
-                                item.get("name")
-                                for item in template.get("proxy-groups", [])
-                                if isinstance(item, dict)
-                            ],
-                            "dns_servers": [],
-                            "rule_sets": [],
-                            "matching_rules": [],
-                        },
-                    )
+                    options = _mihomo_options(template)
+                    options["format"] = "mihomo"
+                    options["template"] = _resolve_template_name(template_name)
+                    self._send_json(200, options)
                     return
                 options = _template_options(template)
                 options["format"] = "singbox"
