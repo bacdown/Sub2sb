@@ -19,6 +19,11 @@
   国际写 nameserver、fallback 与含 fakeipfilter_!cn 的键，写入时自动
   补 `#默认代理` 后缀（经默认代理组解析）；default-nameserver 不动。
   某类名单为空则该类槽位保留模板原值。每类（预置＋自定义合计）≤2。
+- add_rule_providers 可新增模板里没有的规则集：条目
+  {name, url, behavior, format, target}，provider 按模板同形构造
+  （http / interval 86400、无 path），并生成 RULE-SET 规则插入到尾部
+  兜底类规则（cn_domain / cn_ip / GEOIP / MATCH）之前。校验与剪除在
+  添加之前完成，target 必须存在于剪除后的最终组集合。
 """
 
 import copy
@@ -58,6 +63,11 @@ DNS_PRESETS = {
 }
 _DNS_CATEGORIES = ("domestic", "international")
 _ENHANCED_MODES = ("fake-ip", "redir-host")
+_PROVIDER_BEHAVIORS = ("domain", "ipcidr", "classical")
+_PROVIDER_FORMATS = ("yaml", "text", "mrs")
+# 尾部兜底类规则：新增 RULE-SET 规则整体插入到首个这类规则之前。
+_TAIL_FALLBACK_PROVIDERS = ("cn_domain", "cn_ip")
+_TAIL_FALLBACK_TYPES = ("GEOIP", "MATCH")
 
 
 def _group_kind(group):
@@ -327,6 +337,92 @@ def _check_integrity(config):
         raise ValueError("配置引用校验失败：" + "；".join(sorted(set(problems))))
 
 
+def _is_tail_fallback_rule(rule):
+    """是否为尾部兜底类规则（cn_domain / cn_ip / GEOIP / MATCH）。"""
+    if not isinstance(rule, str):
+        return False
+    parts = [part.strip() for part in rule.split(",")]
+    if not parts:
+        return False
+    if parts[0] in _TAIL_FALLBACK_TYPES:
+        return True
+    return (
+        parts[0] == "RULE-SET"
+        and len(parts) > 1
+        and parts[1] in _TAIL_FALLBACK_PROVIDERS
+    )
+
+
+def _apply_add_rule_providers(result, additions):
+    """校验并写入 add_rule_providers：新增 provider 与 RULE-SET 规则。
+
+    在剪除与 DNS 处理之后调用，target 按剪除后的最终组集合校验；
+    引用完整性由调用方随后的 _check_integrity 统一自检。
+    """
+    if not isinstance(additions, list):
+        raise ValueError("add_rule_providers 必须是数组")
+    providers = result.get("rule-providers")
+    if not isinstance(providers, dict):
+        providers = {}
+        result["rule-providers"] = providers
+    final_group_names = {
+        item["name"]
+        for item in result.get("proxy-groups") or []
+        if isinstance(item, dict) and isinstance(item.get("name"), str)
+    }
+    new_rules = []
+    for item in additions:
+        if not isinstance(item, dict):
+            raise ValueError("add_rule_providers 条目必须是对象")
+        name = item.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("新增规则集名称不能为空")
+        name = name.strip()
+        if "," in name:
+            raise ValueError(f"新增规则集名称不能包含逗号：{name}")
+        if name in providers:
+            raise ValueError(f"规则集名称已存在：{name}")
+        url = item.get("url")
+        if not isinstance(url, str) or not url.strip():
+            raise ValueError(f"新增规则集 {name} 的链接不能为空")
+        url = url.strip()
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError(f"新增规则集 {name} 的链接必须是 http/https 地址：{url}")
+        behavior = item.get("behavior")
+        if behavior not in _PROVIDER_BEHAVIORS:
+            raise ValueError(
+                f"新增规则集 {name} 的 behavior 必须是 domain、ipcidr 或 classical"
+            )
+        provider_format = item.get("format")
+        if provider_format not in _PROVIDER_FORMATS:
+            raise ValueError(
+                f"新增规则集 {name} 的 format 必须是 yaml、text 或 mrs"
+            )
+        target = item.get("target")
+        if target not in final_group_names:
+            raise ValueError(f"新增规则集 {name} 的目标组不存在：{target}")
+        providers[name] = {
+            "type": "http",
+            "interval": 86400,
+            "behavior": behavior,
+            "format": provider_format,
+            "url": url,
+        }
+        new_rules.append(f"RULE-SET,{name},{target}")
+    if new_rules:
+        rules = result.get("rules")
+        if not isinstance(rules, list):
+            rules = []
+            result["rules"] = rules
+        insert_at = len(rules)
+        for index, rule in enumerate(rules):
+            if _is_tail_fallback_rule(rule):
+                insert_at = index
+                break
+        rules[insert_at:insert_at] = new_rules
+
+
 def apply_mihomo_options(template, options):
     """把 mihomo 自定义选项应用到模板，返回新模板字典。"""
     if not isinstance(template, dict):
@@ -455,6 +551,9 @@ def apply_mihomo_options(template, options):
             if dns_options["enhanced_mode"] not in _ENHANCED_MODES:
                 raise ValueError("dns.enhanced_mode 必须是 fake-ip 或 redir-host")
             dns["enhanced-mode"] = dns_options["enhanced_mode"]
+
+    if options.get("add_rule_providers") is not None:
+        _apply_add_rule_providers(result, options["add_rule_providers"])
 
     _check_integrity(result)
     return result

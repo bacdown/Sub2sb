@@ -3251,6 +3251,10 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
       padding: 0 6px;
       margin-left: 6px;
     }
+    /* 五期：mihomo 添加规则集面板比 sing-box 多一列（类型+格式+目标组） */
+    #mihomo-builder .compose-add-rule-fields.compose-add-align {
+      grid-template-columns: minmax(110px, .9fr) minmax(160px, 1.6fr) minmax(96px, .7fr) minmax(84px, .6fr) minmax(120px, 1fr) minmax(108px, auto) !important;
+    }
 </style>
 
 
@@ -3430,7 +3434,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
       <details class="card advanced-fold" id="advanced-fold">
         <summary class="advanced-fold-summary"><span class="step-title">高级选项</span><span class="step-desc">节点筛选、证书策略与高级配置（可选）</span></summary>
         <div class="advanced-fold-body">
-          <p id="mihomo-advanced-hint" class="hint" hidden>mihomo 模板使用内置分流与 DNS 配置；如需自定义，请选「自定义」并以 mihomo 为基础模板。节点筛选与证书策略仍可使用。</p>
+          <p id="mihomo-advanced-hint" class="hint" hidden>mihomo 多订阅模板使用内置分流与 DNS 配置；如需自定义功能组、规则集与 DNS，请使用 mihomo 模板的自定义区，或保存为方案后通过短链接拉取。节点筛选与证书策略仍可使用。</p>
       <div class="subscription-controls">
           <div class="step-head controls-step-head"><span class="step-no">3</span><div><div class="step-title">节点处理</div><div class="step-desc">筛选节点并配置证书验证策略。</div></div></div>
           <div class="filter-grid" aria-label="节点名称关键词筛选">
@@ -3495,8 +3499,6 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
               <option value="config_linux.json">Linux 配置</option>
               <option value="config_windows.json">Windows 配置</option>
               <option value="momo.json">Momo 配置</option>
-              <option value="mihomo">mihomo 配置</option>
-              <option value="mihomo-sub">mihomo 多订阅配置</option>
             </select>
             <button id="reload-options" class="secondary" type="button">
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -3613,6 +3615,44 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
             <div id="mihomo-group-choices" class="choice-list"></div>
             <h3 class="mihomo-subhead">模板规则集</h3>
             <div id="mihomo-provider-choices" class="choice-list"></div>
+            <h3 class="mihomo-subhead">添加规则集</h3>
+            <div id="mihomo-rule-set-add-panel" class="compose-add-panel">
+              <div class="compose-add-fields compose-add-rule-fields compose-add-align">
+                <div class="compose-field">
+                  <span class="compose-field-label">名称</span>
+                  <input id="mihomo-new-rule-name" type="text" placeholder="规则集名称" aria-label="mihomo 新增规则集名称">
+                </div>
+                <div class="compose-field">
+                  <span class="compose-field-label">链接</span>
+                  <input id="mihomo-new-rule-url" type="url" placeholder="规则集链接" aria-label="mihomo 新增规则集链接">
+                </div>
+                <div class="compose-field">
+                  <span class="compose-field-label">类型</span>
+                  <select id="mihomo-new-rule-behavior" aria-label="mihomo 新增规则集类型">
+                    <option value="domain">domain</option>
+                    <option value="ipcidr">ipcidr</option>
+                    <option value="classical">classical</option>
+                  </select>
+                </div>
+                <div class="compose-field">
+                  <span class="compose-field-label">格式</span>
+                  <select id="mihomo-new-rule-format" aria-label="mihomo 新增规则集格式">
+                    <option value="yaml">yaml</option>
+                    <option value="text">text</option>
+                    <option value="mrs">mrs</option>
+                  </select>
+                </div>
+                <div class="compose-field">
+                  <span class="compose-field-label">目标组</span>
+                  <select id="mihomo-new-rule-target" aria-label="mihomo 新增规则集目标组"></select>
+                </div>
+                <div class="compose-field compose-add-action">
+                  <span class="compose-field-label" aria-hidden="true">添加</span>
+                  <button id="mihomo-add-rule-provider" class="secondary" type="button">添加规则集</button>
+                </div>
+              </div>
+              <ul id="mihomo-added-rule-list" class="added-list"></ul>
+            </div>
           </section>
 <section class="compose-section" hidden aria-hidden="true">
               <h3>匹配规则与顺序</h3>
@@ -3919,6 +3959,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
     let customTemplate = null;
     let customTemplateYaml = null;
     let mihomoCustomDns = [];
+    let mihomoAddedRuleProviders = [];
     let mihomoEnhancedMode = "fake-ip";
     let uploadedFiles = [];
     let uploadedContents = [];
@@ -4920,7 +4961,50 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
           false,
         );
       }
+      mihomoAddedRuleProviders = [];
+      renderMihomoAddedRuleProviders();
+      renderMihomoRuleTargetOptions();
       updateMihomoStatus("success");
+    }
+
+    function mihomoAvailableTargetGroups() {
+      if (!configurationOptions || configurationOptions.format !== "mihomo") {
+        return [];
+      }
+      const kept = new Set(checkedValues(mihomoGroupChoices));
+      return configurationOptions.groups
+        .filter((group) => group.required || kept.has(group.name))
+        .map((group) => group.name);
+    }
+
+    function renderMihomoRuleTargetOptions() {
+      const select = document.querySelector("#mihomo-new-rule-target");
+      if (!select) return;
+      const previous = select.value;
+      const targets = mihomoAvailableTargetGroups();
+      select.replaceChildren();
+      for (const name of targets) {
+        const option = document.createElement("option");
+        option.value = name;
+        option.textContent = name;
+        select.append(option);
+      }
+      if (targets.includes(previous)) select.value = previous;
+    }
+
+    function renderMihomoAddedRuleProviders() {
+      const list = document.querySelector("#mihomo-added-rule-list");
+      if (!list) return;
+      renderAddedItems(
+        list,
+        mihomoAddedRuleProviders,
+        (item) => `${item.name} · ${item.behavior} · ${item.target}`,
+        (index) => {
+          mihomoAddedRuleProviders.splice(index, 1);
+          renderMihomoAddedRuleProviders();
+          updateMihomoStatus();
+        },
+      );
     }
 
     function collectMihomoOptions() {
@@ -4930,6 +5014,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
       return {
         groups: checkedValues(mihomoGroupChoices),
         rule_providers: checkedValues(mihomoProviderChoices),
+        add_rule_providers: mihomoAddedRuleProviders.map((item) => ({ ...item })),
         dns: {
           domestic: mihomoSelectedDns("domestic"),
           international: mihomoSelectedDns("international"),
@@ -5263,6 +5348,12 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
       if (ruleSetChoices && !ruleSetChoices.parentElement?.querySelector('[data-selection-tools="rulesets"]')) {
         addSelectionTools(ruleSetChoices, "rulesets");
       }
+      if (mihomoGroupChoices && !mihomoGroupChoices.parentElement?.querySelector('[data-selection-tools="mihomo-groups"]')) {
+        addSelectionTools(mihomoGroupChoices, "mihomo-groups");
+      }
+      if (mihomoProviderChoices && !mihomoProviderChoices.parentElement?.querySelector('[data-selection-tools="mihomo-providers"]')) {
+        addSelectionTools(mihomoProviderChoices, "mihomo-providers");
+      }
     }
     ensureSelectionTools();
 
@@ -5401,7 +5492,10 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
         updateMihomoStatus();
       });
     });
-    mihomoGroupChoices.addEventListener("change", updateMihomoStatus);
+    mihomoGroupChoices.addEventListener("change", () => {
+      renderMihomoRuleTargetOptions();
+      updateMihomoStatus();
+    });
     mihomoProviderChoices.addEventListener("change", updateMihomoStatus);
     document.querySelector("#mihomo-dns-ipv6").addEventListener("change", updateMihomoStatus);
     document.querySelectorAll("[data-mihomo-enhanced]").forEach((button) => {
@@ -5467,6 +5561,66 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
       renderMihomoDns();
       updateMihomoStatus();
       setComposeStatus(`已添加 DNS：${server}`, "success");
+    });
+    document.querySelector("#mihomo-new-rule-url").addEventListener("input", (event) => {
+      const formatSelect = document.querySelector("#mihomo-new-rule-format");
+      let pathname = event.target.value.trim();
+      try {
+        pathname = new URL(pathname).pathname;
+      } catch {
+        pathname = pathname.split(/[?#]/)[0];
+      }
+      const lower = pathname.toLowerCase();
+      formatSelect.value = lower.endsWith(".yaml") || lower.endsWith(".yml")
+        ? "yaml"
+        : lower.endsWith(".mrs") ? "mrs" : "text";
+    });
+    document.querySelector("#mihomo-add-rule-provider").addEventListener("click", () => {
+      if (!configurationOptions || configurationOptions.format !== "mihomo") {
+        setComposeStatus("请先读取基础配置选项。", "error");
+        return;
+      }
+      const nameInput = document.querySelector("#mihomo-new-rule-name");
+      const urlInput = document.querySelector("#mihomo-new-rule-url");
+      const item = {
+        name: nameInput.value.trim(),
+        url: urlInput.value.trim(),
+        behavior: document.querySelector("#mihomo-new-rule-behavior").value,
+        format: document.querySelector("#mihomo-new-rule-format").value,
+        target: document.querySelector("#mihomo-new-rule-target").value,
+      };
+      if (!item.name || !item.url) {
+        setComposeStatus("请填写规则集名称和链接。", "error");
+        return;
+      }
+      let parsedUrl = null;
+      try {
+        parsedUrl = new URL(item.url);
+      } catch {
+        parsedUrl = null;
+      }
+      if (!parsedUrl || !["http:", "https:"].includes(parsedUrl.protocol) || !parsedUrl.hostname) {
+        setComposeStatus("规则集链接必须是 http/https 地址。", "error");
+        return;
+      }
+      const existingNames = [
+        ...configurationOptions.rule_providers.map((provider) => provider.name),
+        ...mihomoAddedRuleProviders.map((provider) => provider.name),
+      ];
+      if (existingNames.includes(item.name)) {
+        setComposeStatus(`规则集名称已存在：${item.name}`, "error");
+        return;
+      }
+      if (!item.target) {
+        setComposeStatus("请选择目标组。", "error");
+        return;
+      }
+      mihomoAddedRuleProviders.push(item);
+      nameInput.value = "";
+      urlInput.value = "";
+      renderMihomoAddedRuleProviders();
+      updateMihomoStatus();
+      setComposeStatus(`已添加规则集：${item.name}`, "success");
     });
     groupChoices.addEventListener("change", () => {
       renderMatchBuilderOptions();
@@ -6712,7 +6866,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
   });
 
   function tt(text){try{return LANG==="en"?tr(text):text;}catch(e){return text;}}
-const I18N={"项目主页":"Project home","订阅转换 配置管理":"Subscription conversion & config management","订阅转换":"Subscription Converter","订阅管理":"Subscription Manager","配置方案":"Configuration Profiles","短链接":"Short Links","设置":"Settings","将 Clash / YAML / 订阅内容转换为 sing-box 配置，支持多订阅合并、节点筛选和高级规则。":"Convert Clash / YAML / subscription content to sing-box configuration, with multi-subscription merging, node filtering, and advanced rules.","配置转换":"Configuration conversion","来源":"Source","添加订阅链接、上传文件或直接粘贴配置。":"Add subscription URLs, upload files, or paste configuration directly.","订阅 URL":"Subscription URL","上传文件":"Upload file","粘贴配置":"Paste config","支持多个来源；转换接口沿用现有":"Multiple sources are supported; the conversion API remains","选择 YAML / TXT / JSON 文件":"Choose YAML / TXT / JSON files","可多次选择，内容会合并提交；总大小不超过 2 MiB。":"You can select files multiple times; contents are merged before submission. Total size must not exceed 2 MiB.","支持的来源":"Supported sources","HTTP / HTTPS 订阅 URL":"HTTP / HTTPS subscription URLs","YAML / TXT / JSON 文件":"YAML / TXT / JSON files","Base64 订阅内容":"Base64 subscription content","Sub URL":"Sub URLs","API 访问密钥":"API access key","留空表示无需鉴权":"Leave blank if authentication is not required","仅随请求发送，不写入 localStorage。":"Request-only · not stored in localStorage.","转换方案":"Conversion profile","选择客户端模板，或使用自定义配置。":"Choose a client template or use a custom configuration.","手机客户端":"Mobile clients","sing-box / 桌面 / 服务器":"sing-box / Desktop / server","sing-box / GUI / NekoBox":"sing-box / GUI / NekoBox","Momo 客户端配置":"Momo client configuration","自定义":"Custom","基于内置模板自由组合":"Build freely from the built-in template","sing-box 模板":"sing-box template","iPhone 配置":"iPhone configuration","Linux 配置":"Linux configuration","Windows 配置":"Windows configuration","Momo 配置":"Momo configuration","自定义制作配置":"Custom configuration","上传自定义模板":"Upload custom template","验证后用于本次转换":"Validated and used for this conversion","自定义模板文件（JSON / YAML）":"Custom template file (JSON / YAML)","复制链接":"Copy link","节点处理":"Node processing","筛选节点并配置证书验证策略。":"Filter nodes and configure certificate verification.","包含关键词":"Include keywords","排除关键词":"Exclude keywords","节点筛选关键词":"Node filter keywords","证书验证":"Cert verification","证书验证策略":"Cert verification policy","选择节点类型":"Select node types","高级配置":"Advanced configuration","按分项展开配置，保持当前页面位置与操作状态。":"Expand each section while preserving the current page position and state.","分流组":"Route groups","规则集":"Rule sets","规则顺序":"Rule order","更多":"More","自定义配置制作":"Custom configuration builder","基础配置":"Base configuration","读取 / 刷新基础配置选项":"Load / refresh base configuration options","国内 DNS":"Domestic DNS","国际 DNS":"International DNS","自定义 DNS 服务器":"Custom DNS servers","标签":"Tag","类型":"Type","分类":"Category","服务器":"Server","端口":"Port","本地 DNS":"Local DNS","添加 DNS":"Add DNS","已选择的 DNS":"Selected DNS","匹配规则与顺序":"Matching rules & order","应用分流":"Application routing","出站":"Outbound","添加匹配规则":"Add matching rule","添加":"Add","添加自定义规则集链接":"Add custom rule-set URL","规则集名称":"Rule-set name","规则集链接":"Rule-set URL","规则集格式":"Rule-set format","规则集出站":"Rule-set outbound","添加规则集":"Add rule set","添加分流组":"Add route group","分流组名称":"Route group name","分流组规则集":"Route group rule sets","请填写分流组名称。":"Please enter a routing group name.","分流组名称只能包含字母、数字、下划线、连字符和点。":"Routing group names may contain only letters, numbers, underscores, hyphens, and dots.","分流组名称已存在：":"Routing group name already exists:","已添加分流组：":"Routing group added: ","规则集 / 匹配条件":"Rule set / match condition","出站（地区 / 手动自动）":"Outbound (region / manual / auto)","顺序 / 删除":"Order / delete","已选择手机客户端 · 等待转换":"Mobile client selected · Waiting for conversion","生成远程订阅链接":"Generate remote subscription link","开始转换":"Start conversion","配置预览":"Configuration preview","编辑选项":"Edit options","等待添加订阅来源":"Waiting for subscription sources","订阅源":"Sources","节点":"Nodes","输入来源":"Input source","粘贴 / 文件":"Paste / file","节点筛选":"Node filtering","未设置":"Not set","默认":"Default","证书策略":"Certificate policy","按节点类型":"By node type","出站配置":"Outbound configuration","模板":"Template","复制":"Copy","转换成功后将在此显示 sing-box 配置。":"The sing-box configuration will appear here after a successful conversion.","预览取自项目转换接口的真实响应；完整配置会同时下载为 JSON 文件。":"The preview uses the actual conversion API response; the complete configuration is also downloaded as a JSON file.","保存机场订阅、组合多个来源，并管理远程配置入口。":"Save subscriptions, combine multiple sources, and manage remote configuration endpoints.","订阅来源":"Subscription sources","添加机场地址，或选择已保存的订阅生成组合。":"Add a provider URL or select saved subscriptions to create a combined source.","添加订阅":"Add subscription","订阅名称":"Subscription name","订阅地址":"Subscription URL","已添加订阅":"Added subscriptions","已选择 0 项":"0 selected","带入远程订阅链接":"Use remote subscription link","生成组合订阅链接":"Generate combined subscription link","已保存订阅":"Saved subscriptions","刷新列表":"Refresh list","将当前订阅、模板与筛选选项保存为可复用的远程配置。":"Save the current subscriptions, template, and filters as a reusable remote configuration.","保存当前输入为订阅组合":"Save current input as a subscription bundle","使用当前来源、模板和筛选设置。":"Use the current source, template, and filter settings.","保存并生成短链接":"Save and generate short link","查看、编辑和删除已保存的远程 sing-box 配置入口。":"View, edit, and delete saved remote sing-box configuration endpoints.","刷新":"Refresh","管理本地界面偏好与本次会话的 API 访问密钥。":"Manage local UI preferences and the API access key for this session.","主题":"Theme","浅色":"Light","深色":"Dark","跟随系统":"System","API Key 在转换页“来源”卡片中填写，只随请求发送，不会写入本地存储。":"Enter the API key in the “Source” card on the conversion page. It is sent only with requests and is not stored locally.","项目作者：":"Project author:","订阅链接可能包含私密凭据。请仅在可信环境中部署；公网开放服务前应配置身份验证与访问控制。":"Subscription URLs may contain private credentials. Deploy only in trusted environments; configure authentication and access control before exposing the service publicly.","不修改":"Unchanged","验证":"Verify","不验证":"Do not verify","阿里云 DNS（DoH）":"Alibaba Cloud DNS (DoH)","腾讯 DNSPod（DoH）":"Tencent DNSPod (DoH)","阿里云 DNS（DoT）":"Alibaba Cloud DNS (DoT)","腾讯 DNSPod（UDP）":"Tencent DNSPod (UDP)","＋ 自定义添加…":"+ Add custom…","＋ 添加自定义名称…":"+ Add custom name…","＋ 添加自定义规则集链接…":"+ Add custom rule-set URL…","默认代理":"Default proxy","匹配规则":"Matching rule","默认出站":"Default outbound","上移":"Move up","下移":"Move down","移除":"Remove","无规则集":"No rule set","正在读取基础配置选项…":"Loading base configuration options…","读取配置选项失败。":"Failed to load configuration options.","读取失败。":"Loading failed.","请先读取基础配置选项。":"Please load the base configuration options first.","请填写自定义匹配规则名称。":"Please enter a custom matching rule name.","自定义名称只能包含字母、数字、下划线、连字符和点。":"Custom names may contain only letters, numbers, underscores, hyphens, and dots.","切换深色模式":"Toggle dark mode","每行一个订阅地址\nhttps://example.com/subscribe":"One subscription URL per line\nhttps://example.com/subscribe","粘贴 Clash YAML、Base64 订阅，或 VMess / VLESS / Trojan / SS / Hysteria2 / TUIC URI":"Paste Clash YAML, a Base64 subscription, or VMess / VLESS / Trojan / SS / Hysteria2 / TUIC URI","节点名称关键词筛选":"Node name keyword filter","例如：JP, SG, HK":"Example: JP, SG, HK","例如：流量, 到期, 剩余":"Example: traffic, expired, remaining","新增应用分流名称":"New application routing name","自定义应用分流名称":"Custom application routing name","如 custom-dns":"e.g. custom-dns","DNS 服务器地址":"DNS server address","1.1.1.1 或域名":"1.1.1.1 or domain","可选":"Optional","DNS 服务器端口":"DNS server port","/dns-query":"/dns-query","DoH 路径":"DoH path","例如 geosite-example":"Example: geosite-example","组合名称":"Bundle name","例如：日本机场":"Example: Japan provider","例如：手机日常线路":"Example: daily mobile routes","Clash / Mihomo 客户端配置":"Clash / Mihomo client configuration","DNS 分类":"DNS categories","mihomo 多订阅":"Mihomo multi-subscription","mihomo 多订阅配置":"Mihomo multi-subscription configuration","mihomo 模板使用内置分流与 DNS 配置；如需自定义，请选「自定义」并以 mihomo 为基础模板。节点筛选与证书策略仍可使用。":"The mihomo template uses its built-in routing and DNS configuration. To customize it, choose Custom and use mihomo as the base template. Node filtering and certificate policy still apply.","mihomo 配置":"Mihomo configuration","proxy-providers 实时回源，需保存为方案":"proxy-providers with live fetching; must be saved as a profile","中文":"中文","主导航":"Main navigation","保存当前订阅组合":"Save current subscription bundle","关于":"About","匹配规则出站":"Match rule outbound","匹配规则规则集":"Match rule rule set","取消":"Cancel","可以多选要保留的服务器，每类最多选择两项。":"You can select multiple servers to keep, at most two per category.","名称":"Name","国内 DNS 多选":"Domestic DNS multi-select","国际 DNS 多选":"International DNS multi-select","在此选择具体应用分流名称、规则集和目标出站，添加后可调整匹配优先顺序。地区选择仅作为目标出站，不会出现在应用名称中。":"Choose application routing names, rule sets, and target outbounds here; after adding, you can adjust match priority. Region choices are only target outbounds and do not appear in application names.","客户端拉取":"Client pulling","客户端拉取使用已保存方案的 /s/ 短链接，链接自带令牌。":"Client pulling uses the /s/ short link of a saved profile; the link carries its own token.","管理操作请先在右上角登录。":"Sign in at the top right for management actions.","已登录":"Signed in","应用分流名称":"Application routing name","JSON 模板（sing-box）：根节点为对象，且包含数组类型的":"JSON template (sing-box): the root must be an object containing an array-typed","格式":"Format","添加和选择机场订阅":"Add and select provider subscriptions","添加应用":"Add application","登录":"Sign in","登录后换取 30 天会话 cookie，管理操作不必每次输密钥；密钥不写入 localStorage。":"Signing in exchanges the key for a 30-day session cookie, so management actions do not need the key every time; the key is never written to localStorage.","自定义 DNS 标签":"Custom DNS tag","自定义 DNS 类型":"Custom DNS type","自定义 DNS 类型分类":"Custom DNS category","自定义规则集出站":"Custom rule set outbound","自定义规则集标签":"Custom rule set tag","自定义规则集链接":"Custom rule set URL","节点关键词类型":"Node keyword type","节点筛选、证书策略与高级配置（可选）":"Node filtering, certificate policy, and advanced configuration (optional)","语言":"Language","转换":"Convert","退出":"Sign out","选择 mihomo 模板":"Choose a mihomo template","选择 sing-box 模板":"Choose a sing-box template","选择已添加订阅":"Select added subscriptions","链接":"URL","预览取自项目转换接口的真实响应；完整配置会同时下载为配置文件。":"The preview uses the actual conversion API response; the complete configuration is also downloaded as a file.","高级选项":"Advanced options","高级配置分项":"Advanced configuration sections","，数组项须为对象。":", and every array item must be an object.","YAML 模板（mihomo）：根节点为对象；":"YAML template (mihomo): the root must be an object;"," 若存在须为对象数组。":" must be arrays of objects when present.","将 Clash / YAML / 订阅内容转换为 sing-box 或 mihomo 配置，支持多订阅合并、节点筛选和高级规则。":"Convert Clash / YAML / subscription content to sing-box or mihomo configuration, with multi-subscription merging, node filtering, and advanced rules.","请先在右上角登录":"Please sign in at the top right first","请先填写 API 访问密钥再登录。":"Enter the API access key before signing in.","登录失败，请检查 API 访问密钥。":"Sign-in failed. Check the API access key.","登录失败。":"Sign-in failed.","服务端未启用鉴权，无需登录":"The server has no authentication enabled; no sign-in needed","已登录：本浏览器 30 天内管理操作凭会话 cookie 进行。":"Signed in: management actions in this browser use the session cookie for 30 days.","已退出，会话 cookie 已清除。":"Signed out; the session cookie has been cleared.","令牌已重置：新链接已复制，旧链接已失效。":"Token reset: the new link has been copied; the old link no longer works.","请先在右上角登录后管理已保存的订阅。":"Sign in at the top right to manage saved subscriptions.","多订阅模板需保存为方案后使用：请在配置方案页保存当前输入，再通过 /s/ 短链接拉取。":"The multi-subscription template must be saved as a profile first: save the current input on the Configuration Profiles page, then pull it via the /s/ short link.","转换成功，配置已下载。":"Conversion succeeded; the configuration has been downloaded.","预览已复制。":"Preview copied.","复制配置预览":"Copy configuration preview","复制远程配置链接":"Copy remote configuration link","令牌已重置，复制新链接（旧链接已失效）":"Token reset — copy the new link (the old link no longer works)","重置令牌":"Reset token","去保存方案":"Save a profile","还没有保存的订阅配置。":"No saved subscription profiles yet.","添加订阅后可在此选择。":"Added subscriptions can be selected here.","机场订阅":"Provider subscription","文本订阅":"Text subscription","自定义模板":"Custom template","正在转换…":"Converting…","正在读取订阅列表…":"Loading subscription list…","订阅配置已更新。":"Subscription profile updated.","订阅配置已删除。":"Subscription profile deleted.","短链接已复制。":"Short link copied.","复制短链接":"Copy short link","编辑":"Edit","删除":"Delete","订阅管理请求失败。":"Subscription management request failed.","请填写订阅名称和有效的订阅地址。":"Enter a subscription name and a valid subscription URL.","请先填写订阅组合名称。":"Enter a name for the subscription bundle first.","远程订阅 URL":"Remote subscription URL","本地文件":"Local file","已设置关键词":"Keywords set","模板默认":"Template default","sing-box 配置":"sing-box configuration","转换成功后将在此显示 mihomo 配置。":"The mihomo configuration will appear here after a successful conversion.","订阅链接":"Subscription URL","YAML 内容（用单独一行 --- 分隔多份）":"YAML content (separate multiple documents with a line containing only ---)","保留名称关键词":"Include name keywords","排除名称关键词":"Exclude name keywords","来源类型":"Source type","保存修改":"Save changes","删除此订阅链接":"Delete this subscription link","添加订阅链接":"Add subscription URL","粘贴 Clash YAML 或 URI 订阅":"Paste Clash YAML or a URI subscription","远程订阅链接已复制。":"Remote subscription link copied.","复制远程订阅链接":"Copy remote subscription link","链接已生成。链接不携带 API Key，客户端拉取请使用已保存方案的 /s/ 短链接。":"The link has been generated. It does not carry the API Key; for client pulling, use the /s/ short link from a saved profile.","·\n      订阅链接可能包含私密凭据。请仅在可信环境中部署；公网开放服务前应配置身份验证与访问控制。":"·\n      Subscription URLs may contain private credentials. Deploy only in trusted environments; configure authentication and access control before exposing the service publicly.","mihomo 自定义":"Mihomo customization","调整 DNS、功能组与模板规则集；结构组与默认代理固定保留。":"Adjust DNS, functional groups, and template rule sets; structural groups and the default proxy are always kept.","功能组":"Functional groups","模板规则集":"Template rule sets","固定":"Fixed","必选":"Required","国际 DNS 经默认代理组解析，条目会自动添加 #默认代理 后缀。":"International DNS is resolved through the default proxy group; entries automatically get the #默认代理 suffix.","增强模式":"Enhanced mode","国内":"Domestic","国际":"International","未选择，使用模板默认 DNS。":"None selected; the template default DNS will be used.","高级":"Advanced","自定义模板（mihomo）":"Custom template (mihomo)","https://dns.example.com/dns-query 或 IP 地址":"https://dns.example.com/dns-query or an IP address","自定义 DNS 地址":"Custom DNS address","mihomo 自定义 DNS 地址":"Mihomo custom DNS address","mihomo DNS 分类":"Mihomo DNS categories","mihomo 国内 DNS 多选":"Mihomo domestic DNS multi-select","mihomo 国际 DNS 多选":"Mihomo international DNS multi-select","mihomo 自定义 DNS 分类":"Mihomo custom DNS category","mihomo DNS 增强模式":"Mihomo DNS enhanced mode","该 DNS 已在列表中。":"This DNS entry is already in the list.","DNS 地址必须是 https:// DoH 地址或 IP 地址。":"The DNS address must be an https:// DoH address or an IP address.","DoH 地址格式不正确。":"The DoH address is malformed.","DoH 地址缺少主机名。":"The DoH address is missing a host name.","请输入 https:// DoH 地址或 IP 地址；其它类型请展开「高级」填写。":"Enter an https:// DoH address or an IP address; for other types, expand Advanced and fill in the fields.","文件内容是 JSON，请改用 .json 文件上传。":"The file content is JSON; upload it as a .json file instead.","未在文件中找到 YAML 顶层键，请确认文件是 mihomo YAML 模板。":"No YAML top-level key was found in the file; make sure it is a mihomo YAML template.","全选":"Select all","反选":"Invert selection"};const A=["placeholder","title","aria-label"],T=new WeakMap(),E=new WeakMap();let LANG=localStorage.getItem("Sub2sb-language")||"zh";
+const I18N={"项目主页":"Project home","订阅转换 配置管理":"Subscription conversion & config management","订阅转换":"Subscription Converter","订阅管理":"Subscription Manager","配置方案":"Configuration Profiles","短链接":"Short Links","设置":"Settings","将 Clash / YAML / 订阅内容转换为 sing-box 配置，支持多订阅合并、节点筛选和高级规则。":"Convert Clash / YAML / subscription content to sing-box configuration, with multi-subscription merging, node filtering, and advanced rules.","配置转换":"Configuration conversion","来源":"Source","添加订阅链接、上传文件或直接粘贴配置。":"Add subscription URLs, upload files, or paste configuration directly.","订阅 URL":"Subscription URL","上传文件":"Upload file","粘贴配置":"Paste config","支持多个来源；转换接口沿用现有":"Multiple sources are supported; the conversion API remains","选择 YAML / TXT / JSON 文件":"Choose YAML / TXT / JSON files","可多次选择，内容会合并提交；总大小不超过 2 MiB。":"You can select files multiple times; contents are merged before submission. Total size must not exceed 2 MiB.","支持的来源":"Supported sources","HTTP / HTTPS 订阅 URL":"HTTP / HTTPS subscription URLs","YAML / TXT / JSON 文件":"YAML / TXT / JSON files","Base64 订阅内容":"Base64 subscription content","Sub URL":"Sub URLs","API 访问密钥":"API access key","留空表示无需鉴权":"Leave blank if authentication is not required","仅随请求发送，不写入 localStorage。":"Request-only · not stored in localStorage.","转换方案":"Conversion profile","选择客户端模板，或使用自定义配置。":"Choose a client template or use a custom configuration.","手机客户端":"Mobile clients","sing-box / 桌面 / 服务器":"sing-box / Desktop / server","sing-box / GUI / NekoBox":"sing-box / GUI / NekoBox","Momo 客户端配置":"Momo client configuration","自定义":"Custom","基于内置模板自由组合":"Build freely from the built-in template","sing-box 模板":"sing-box template","iPhone 配置":"iPhone configuration","Linux 配置":"Linux configuration","Windows 配置":"Windows configuration","Momo 配置":"Momo configuration","自定义制作配置":"Custom configuration","上传自定义模板":"Upload custom template","验证后用于本次转换":"Validated and used for this conversion","自定义模板文件（JSON / YAML）":"Custom template file (JSON / YAML)","复制链接":"Copy link","节点处理":"Node processing","筛选节点并配置证书验证策略。":"Filter nodes and configure certificate verification.","包含关键词":"Include keywords","排除关键词":"Exclude keywords","节点筛选关键词":"Node filter keywords","证书验证":"Cert verification","证书验证策略":"Cert verification policy","选择节点类型":"Select node types","高级配置":"Advanced configuration","按分项展开配置，保持当前页面位置与操作状态。":"Expand each section while preserving the current page position and state.","分流组":"Route groups","规则集":"Rule sets","规则顺序":"Rule order","更多":"More","自定义配置制作":"Custom configuration builder","基础配置":"Base configuration","读取 / 刷新基础配置选项":"Load / refresh base configuration options","国内 DNS":"Domestic DNS","国际 DNS":"International DNS","自定义 DNS 服务器":"Custom DNS servers","标签":"Tag","类型":"Type","分类":"Category","服务器":"Server","端口":"Port","本地 DNS":"Local DNS","添加 DNS":"Add DNS","已选择的 DNS":"Selected DNS","匹配规则与顺序":"Matching rules & order","应用分流":"Application routing","出站":"Outbound","添加匹配规则":"Add matching rule","添加":"Add","添加自定义规则集链接":"Add custom rule-set URL","规则集名称":"Rule-set name","规则集链接":"Rule-set URL","规则集格式":"Rule-set format","规则集出站":"Rule-set outbound","添加规则集":"Add rule set","添加分流组":"Add route group","分流组名称":"Route group name","分流组规则集":"Route group rule sets","请填写分流组名称。":"Please enter a routing group name.","分流组名称只能包含字母、数字、下划线、连字符和点。":"Routing group names may contain only letters, numbers, underscores, hyphens, and dots.","分流组名称已存在：":"Routing group name already exists:","已添加分流组：":"Routing group added: ","规则集 / 匹配条件":"Rule set / match condition","出站（地区 / 手动自动）":"Outbound (region / manual / auto)","顺序 / 删除":"Order / delete","已选择手机客户端 · 等待转换":"Mobile client selected · Waiting for conversion","生成远程订阅链接":"Generate remote subscription link","开始转换":"Start conversion","配置预览":"Configuration preview","编辑选项":"Edit options","等待添加订阅来源":"Waiting for subscription sources","订阅源":"Sources","节点":"Nodes","输入来源":"Input source","粘贴 / 文件":"Paste / file","节点筛选":"Node filtering","未设置":"Not set","默认":"Default","证书策略":"Certificate policy","按节点类型":"By node type","出站配置":"Outbound configuration","模板":"Template","复制":"Copy","转换成功后将在此显示 sing-box 配置。":"The sing-box configuration will appear here after a successful conversion.","预览取自项目转换接口的真实响应；完整配置会同时下载为 JSON 文件。":"The preview uses the actual conversion API response; the complete configuration is also downloaded as a JSON file.","保存机场订阅、组合多个来源，并管理远程配置入口。":"Save subscriptions, combine multiple sources, and manage remote configuration endpoints.","订阅来源":"Subscription sources","添加机场地址，或选择已保存的订阅生成组合。":"Add a provider URL or select saved subscriptions to create a combined source.","添加订阅":"Add subscription","订阅名称":"Subscription name","订阅地址":"Subscription URL","已添加订阅":"Added subscriptions","已选择 0 项":"0 selected","带入远程订阅链接":"Use remote subscription link","生成组合订阅链接":"Generate combined subscription link","已保存订阅":"Saved subscriptions","刷新列表":"Refresh list","将当前订阅、模板与筛选选项保存为可复用的远程配置。":"Save the current subscriptions, template, and filters as a reusable remote configuration.","保存当前输入为订阅组合":"Save current input as a subscription bundle","使用当前来源、模板和筛选设置。":"Use the current source, template, and filter settings.","保存并生成短链接":"Save and generate short link","查看、编辑和删除已保存的远程 sing-box 配置入口。":"View, edit, and delete saved remote sing-box configuration endpoints.","刷新":"Refresh","管理本地界面偏好与本次会话的 API 访问密钥。":"Manage local UI preferences and the API access key for this session.","主题":"Theme","浅色":"Light","深色":"Dark","跟随系统":"System","API Key 在转换页“来源”卡片中填写，只随请求发送，不会写入本地存储。":"Enter the API key in the “Source” card on the conversion page. It is sent only with requests and is not stored locally.","项目作者：":"Project author:","订阅链接可能包含私密凭据。请仅在可信环境中部署；公网开放服务前应配置身份验证与访问控制。":"Subscription URLs may contain private credentials. Deploy only in trusted environments; configure authentication and access control before exposing the service publicly.","不修改":"Unchanged","验证":"Verify","不验证":"Do not verify","阿里云 DNS（DoH）":"Alibaba Cloud DNS (DoH)","腾讯 DNSPod（DoH）":"Tencent DNSPod (DoH)","阿里云 DNS（DoT）":"Alibaba Cloud DNS (DoT)","腾讯 DNSPod（UDP）":"Tencent DNSPod (UDP)","＋ 自定义添加…":"+ Add custom…","＋ 添加自定义名称…":"+ Add custom name…","＋ 添加自定义规则集链接…":"+ Add custom rule-set URL…","默认代理":"Default proxy","匹配规则":"Matching rule","默认出站":"Default outbound","上移":"Move up","下移":"Move down","移除":"Remove","无规则集":"No rule set","正在读取基础配置选项…":"Loading base configuration options…","读取配置选项失败。":"Failed to load configuration options.","读取失败。":"Loading failed.","请先读取基础配置选项。":"Please load the base configuration options first.","请填写自定义匹配规则名称。":"Please enter a custom matching rule name.","自定义名称只能包含字母、数字、下划线、连字符和点。":"Custom names may contain only letters, numbers, underscores, hyphens, and dots.","切换深色模式":"Toggle dark mode","每行一个订阅地址\nhttps://example.com/subscribe":"One subscription URL per line\nhttps://example.com/subscribe","粘贴 Clash YAML、Base64 订阅，或 VMess / VLESS / Trojan / SS / Hysteria2 / TUIC URI":"Paste Clash YAML, a Base64 subscription, or VMess / VLESS / Trojan / SS / Hysteria2 / TUIC URI","节点名称关键词筛选":"Node name keyword filter","例如：JP, SG, HK":"Example: JP, SG, HK","例如：流量, 到期, 剩余":"Example: traffic, expired, remaining","新增应用分流名称":"New application routing name","自定义应用分流名称":"Custom application routing name","如 custom-dns":"e.g. custom-dns","DNS 服务器地址":"DNS server address","1.1.1.1 或域名":"1.1.1.1 or domain","可选":"Optional","DNS 服务器端口":"DNS server port","/dns-query":"/dns-query","DoH 路径":"DoH path","例如 geosite-example":"Example: geosite-example","组合名称":"Bundle name","例如：日本机场":"Example: Japan provider","例如：手机日常线路":"Example: daily mobile routes","Clash / Mihomo 客户端配置":"Clash / Mihomo client configuration","DNS 分类":"DNS categories","mihomo 多订阅":"Mihomo multi-subscription","mihomo 多订阅配置":"Mihomo multi-subscription configuration","mihomo 多订阅模板使用内置分流与 DNS 配置；如需自定义功能组、规则集与 DNS，请使用 mihomo 模板的自定义区，或保存为方案后通过短链接拉取。节点筛选与证书策略仍可使用。":"The mihomo multi-subscription template uses its built-in routing and DNS configuration. To customize functional groups, rule sets and DNS, use the customization section of the mihomo template, or save it as a profile and pull it via the short link. Node filtering and certificate policy still apply.","mihomo 配置":"Mihomo configuration","proxy-providers 实时回源，需保存为方案":"proxy-providers with live fetching; must be saved as a profile","中文":"中文","主导航":"Main navigation","保存当前订阅组合":"Save current subscription bundle","关于":"About","匹配规则出站":"Match rule outbound","匹配规则规则集":"Match rule rule set","取消":"Cancel","可以多选要保留的服务器，每类最多选择两项。":"You can select multiple servers to keep, at most two per category.","名称":"Name","国内 DNS 多选":"Domestic DNS multi-select","国际 DNS 多选":"International DNS multi-select","在此选择具体应用分流名称、规则集和目标出站，添加后可调整匹配优先顺序。地区选择仅作为目标出站，不会出现在应用名称中。":"Choose application routing names, rule sets, and target outbounds here; after adding, you can adjust match priority. Region choices are only target outbounds and do not appear in application names.","客户端拉取":"Client pulling","客户端拉取使用已保存方案的 /s/ 短链接，链接自带令牌。":"Client pulling uses the /s/ short link of a saved profile; the link carries its own token.","管理操作请先在右上角登录。":"Sign in at the top right for management actions.","已登录":"Signed in","应用分流名称":"Application routing name","JSON 模板（sing-box）：根节点为对象，且包含数组类型的":"JSON template (sing-box): the root must be an object containing an array-typed","格式":"Format","添加和选择机场订阅":"Add and select provider subscriptions","添加应用":"Add application","登录":"Sign in","登录后换取 30 天会话 cookie，管理操作不必每次输密钥；密钥不写入 localStorage。":"Signing in exchanges the key for a 30-day session cookie, so management actions do not need the key every time; the key is never written to localStorage.","自定义 DNS 标签":"Custom DNS tag","自定义 DNS 类型":"Custom DNS type","自定义 DNS 类型分类":"Custom DNS category","自定义规则集出站":"Custom rule set outbound","自定义规则集标签":"Custom rule set tag","自定义规则集链接":"Custom rule set URL","节点关键词类型":"Node keyword type","节点筛选、证书策略与高级配置（可选）":"Node filtering, certificate policy, and advanced configuration (optional)","语言":"Language","转换":"Convert","退出":"Sign out","选择 mihomo 模板":"Choose a mihomo template","选择 sing-box 模板":"Choose a sing-box template","选择已添加订阅":"Select added subscriptions","链接":"URL","预览取自项目转换接口的真实响应；完整配置会同时下载为配置文件。":"The preview uses the actual conversion API response; the complete configuration is also downloaded as a file.","高级选项":"Advanced options","高级配置分项":"Advanced configuration sections","，数组项须为对象。":", and every array item must be an object.","YAML 模板（mihomo）：根节点为对象；":"YAML template (mihomo): the root must be an object;"," 若存在须为对象数组。":" must be arrays of objects when present.","将 Clash / YAML / 订阅内容转换为 sing-box 或 mihomo 配置，支持多订阅合并、节点筛选和高级规则。":"Convert Clash / YAML / subscription content to sing-box or mihomo configuration, with multi-subscription merging, node filtering, and advanced rules.","请先在右上角登录":"Please sign in at the top right first","请先填写 API 访问密钥再登录。":"Enter the API access key before signing in.","登录失败，请检查 API 访问密钥。":"Sign-in failed. Check the API access key.","登录失败。":"Sign-in failed.","服务端未启用鉴权，无需登录":"The server has no authentication enabled; no sign-in needed","已登录：本浏览器 30 天内管理操作凭会话 cookie 进行。":"Signed in: management actions in this browser use the session cookie for 30 days.","已退出，会话 cookie 已清除。":"Signed out; the session cookie has been cleared.","令牌已重置：新链接已复制，旧链接已失效。":"Token reset: the new link has been copied; the old link no longer works.","请先在右上角登录后管理已保存的订阅。":"Sign in at the top right to manage saved subscriptions.","多订阅模板需保存为方案后使用：请在配置方案页保存当前输入，再通过 /s/ 短链接拉取。":"The multi-subscription template must be saved as a profile first: save the current input on the Configuration Profiles page, then pull it via the /s/ short link.","转换成功，配置已下载。":"Conversion succeeded; the configuration has been downloaded.","预览已复制。":"Preview copied.","复制配置预览":"Copy configuration preview","复制远程配置链接":"Copy remote configuration link","令牌已重置，复制新链接（旧链接已失效）":"Token reset — copy the new link (the old link no longer works)","重置令牌":"Reset token","去保存方案":"Save a profile","还没有保存的订阅配置。":"No saved subscription profiles yet.","添加订阅后可在此选择。":"Added subscriptions can be selected here.","机场订阅":"Provider subscription","文本订阅":"Text subscription","自定义模板":"Custom template","正在转换…":"Converting…","正在读取订阅列表…":"Loading subscription list…","订阅配置已更新。":"Subscription profile updated.","订阅配置已删除。":"Subscription profile deleted.","短链接已复制。":"Short link copied.","复制短链接":"Copy short link","编辑":"Edit","删除":"Delete","订阅管理请求失败。":"Subscription management request failed.","请填写订阅名称和有效的订阅地址。":"Enter a subscription name and a valid subscription URL.","请先填写订阅组合名称。":"Enter a name for the subscription bundle first.","远程订阅 URL":"Remote subscription URL","本地文件":"Local file","已设置关键词":"Keywords set","模板默认":"Template default","sing-box 配置":"sing-box configuration","转换成功后将在此显示 mihomo 配置。":"The mihomo configuration will appear here after a successful conversion.","订阅链接":"Subscription URL","YAML 内容（用单独一行 --- 分隔多份）":"YAML content (separate multiple documents with a line containing only ---)","保留名称关键词":"Include name keywords","排除名称关键词":"Exclude name keywords","来源类型":"Source type","保存修改":"Save changes","删除此订阅链接":"Delete this subscription link","添加订阅链接":"Add subscription URL","粘贴 Clash YAML 或 URI 订阅":"Paste Clash YAML or a URI subscription","远程订阅链接已复制。":"Remote subscription link copied.","复制远程订阅链接":"Copy remote subscription link","链接已生成。链接不携带 API Key，客户端拉取请使用已保存方案的 /s/ 短链接。":"The link has been generated. It does not carry the API Key; for client pulling, use the /s/ short link from a saved profile.","·\n      订阅链接可能包含私密凭据。请仅在可信环境中部署；公网开放服务前应配置身份验证与访问控制。":"·\n      Subscription URLs may contain private credentials. Deploy only in trusted environments; configure authentication and access control before exposing the service publicly.","mihomo 自定义":"Mihomo customization","调整 DNS、功能组与模板规则集；结构组与默认代理固定保留。":"Adjust DNS, functional groups, and template rule sets; structural groups and the default proxy are always kept.","功能组":"Functional groups","模板规则集":"Template rule sets","固定":"Fixed","必选":"Required","国际 DNS 经默认代理组解析，条目会自动添加 #默认代理 后缀。":"International DNS is resolved through the default proxy group; entries automatically get the #默认代理 suffix.","增强模式":"Enhanced mode","国内":"Domestic","国际":"International","未选择，使用模板默认 DNS。":"None selected; the template default DNS will be used.","高级":"Advanced","自定义模板（mihomo）":"Custom template (mihomo)","https://dns.example.com/dns-query 或 IP 地址":"https://dns.example.com/dns-query or an IP address","自定义 DNS 地址":"Custom DNS address","mihomo 自定义 DNS 地址":"Mihomo custom DNS address","mihomo DNS 分类":"Mihomo DNS categories","mihomo 国内 DNS 多选":"Mihomo domestic DNS multi-select","mihomo 国际 DNS 多选":"Mihomo international DNS multi-select","mihomo 自定义 DNS 分类":"Mihomo custom DNS category","mihomo DNS 增强模式":"Mihomo DNS enhanced mode","该 DNS 已在列表中。":"This DNS entry is already in the list.","DNS 地址必须是 https:// DoH 地址或 IP 地址。":"The DNS address must be an https:// DoH address or an IP address.","DoH 地址格式不正确。":"The DoH address is malformed.","DoH 地址缺少主机名。":"The DoH address is missing a host name.","请输入 https:// DoH 地址或 IP 地址；其它类型请展开「高级」填写。":"Enter an https:// DoH address or an IP address; for other types, expand Advanced and fill in the fields.","文件内容是 JSON，请改用 .json 文件上传。":"The file content is JSON; upload it as a .json file instead.","未在文件中找到 YAML 顶层键，请确认文件是 mihomo YAML 模板。":"No YAML top-level key was found in the file; make sure it is a mihomo YAML template.","全选":"Select all","反选":"Invert selection","目标组":"Target group","mihomo 新增规则集名称":"New mihomo rule set name","mihomo 新增规则集链接":"New mihomo rule set URL","mihomo 新增规则集类型":"New mihomo rule set type","mihomo 新增规则集格式":"New mihomo rule set format","mihomo 新增规则集目标组":"New mihomo rule set target group","规则集链接必须是 http/https 地址。":"The rule set URL must be an http/https URL.","请选择目标组。":"Please select a target group.","请填写规则集名称和链接。":"Please enter a rule set name and URL."};const A=["placeholder","title","aria-label"],T=new WeakMap(),E=new WeakMap();let LANG=localStorage.getItem("Sub2sb-language")||"zh";
 function tr(v){if(!v)return v;if(I18N[v])return I18N[v];return v
 .replace(/^转换成功：(\d+) 个节点，配置已下载。$/,"Conversion successful: $1 nodes; configuration downloaded.")
 .replace(/^转换失败，请检查输入内容。$/,"Conversion failed. Please check the input.")

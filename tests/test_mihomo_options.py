@@ -292,6 +292,193 @@ class MihomoCascadeTests(unittest.TestCase):
         self.assertEqual(result["dns"]["nameserver"], ["8.8.8.8#默认代理"])
 
 
+class MihomoAddRuleProvidersTests(unittest.TestCase):
+    def setUp(self):
+        self.template = load_default_template()
+        self.options = get_mihomo_options(self.template)
+
+    def _keep_groups(self, *removed):
+        return [
+            item["name"]
+            for item in self.options["groups"]
+            if item["name"] not in removed
+        ]
+
+    def _keep_providers(self, *removed):
+        return [
+            item["name"]
+            for item in self.options["rule_providers"]
+            if item["name"] not in removed
+        ]
+
+    def _addition(self, **overrides):
+        item = {
+            "name": "my_rules",
+            "url": "https://example.com/rules/my.yaml",
+            "behavior": "domain",
+            "format": "yaml",
+            "target": "YouTube",
+        }
+        item.update(overrides)
+        return item
+
+    def test_add_one_provider_shape_and_rule_position(self):
+        result = apply_mihomo_options(
+            self.template, {"add_rule_providers": [self._addition()]}
+        )
+        provider = result["rule-providers"]["my_rules"]
+        self.assertEqual(
+            provider,
+            {
+                "type": "http",
+                "interval": 86400,
+                "behavior": "domain",
+                "format": "yaml",
+                "url": "https://example.com/rules/my.yaml",
+            },
+        )
+        self.assertNotIn("path", provider)
+        rules = result["rules"]
+        cn_index = rules.index("RULE-SET,cn_domain,直连")
+        self.assertEqual(rules[cn_index - 1], "RULE-SET,my_rules,YouTube")
+        self.assertEqual(len(rules), len(self.template["rules"]) + 1)
+
+    def test_add_multiple_providers_keep_order(self):
+        result = apply_mihomo_options(
+            self.template,
+            {
+                "add_rule_providers": [
+                    self._addition(),
+                    self._addition(
+                        name="my_ips",
+                        url="https://example.com/rules/ips.mrs",
+                        behavior="ipcidr",
+                        format="mrs",
+                        target="Telegram",
+                    ),
+                ]
+            },
+        )
+        rules = result["rules"]
+        cn_index = rules.index("RULE-SET,cn_domain,直连")
+        self.assertEqual(
+            rules[cn_index - 2 : cn_index],
+            ["RULE-SET,my_rules,YouTube", "RULE-SET,my_ips,Telegram"],
+        )
+        self.assertEqual(result["rule-providers"]["my_ips"]["behavior"], "ipcidr")
+        self.assertEqual(result["rule-providers"]["my_ips"]["format"], "mrs")
+
+    def test_add_rejects_duplicate_names(self):
+        with self.assertRaisesRegex(ValueError, "已存在"):
+            apply_mihomo_options(
+                self.template,
+                {"add_rule_providers": [self._addition(name="cn_domain")]},
+            )
+        with self.assertRaisesRegex(ValueError, "已存在"):
+            apply_mihomo_options(
+                self.template,
+                {
+                    "add_rule_providers": [
+                        self._addition(),
+                        self._addition(url="https://example.com/other.yaml"),
+                    ]
+                },
+            )
+
+    def test_add_rejects_invalid_fields(self):
+        bad_items = [
+            self._addition(name=""),
+            self._addition(name="  "),
+            self._addition(url=""),
+            self._addition(url="ftp://example.com/rules.yaml"),
+            self._addition(url="example.com/rules.yaml"),
+            self._addition(behavior="domainset"),
+            self._addition(format="srs"),
+            self._addition(target="不存在的组"),
+        ]
+        for item in bad_items:
+            with self.subTest(item=item):
+                with self.assertRaises(ValueError):
+                    apply_mihomo_options(
+                        self.template, {"add_rule_providers": [item]}
+                    )
+        with self.assertRaises(ValueError):
+            apply_mihomo_options(self.template, {"add_rule_providers": "my_rules"})
+        with self.assertRaises(ValueError):
+            apply_mihomo_options(self.template, {"add_rule_providers": ["my_rules"]})
+
+    def test_add_with_group_pruning(self):
+        # target 被剪除 → 报错（按剪除后的最终组集合校验）
+        with self.assertRaisesRegex(ValueError, "目标组不存在"):
+            apply_mihomo_options(
+                self.template,
+                {
+                    "groups": self._keep_groups("Wallet"),
+                    "add_rule_providers": [self._addition(target="Wallet")],
+                },
+            )
+        # target 保留时可叠加剪除，且新增 provider 不被 keep-list 剪掉
+        result = apply_mihomo_options(
+            self.template,
+            {
+                "groups": self._keep_groups("Wallet"),
+                "rule_providers": self._keep_providers("telegram_ip"),
+                "add_rule_providers": [self._addition()],
+            },
+        )
+        self.assertNotIn("Wallet", [g["name"] for g in result["proxy-groups"]])
+        self.assertNotIn("telegram_ip", result["rule-providers"])
+        self.assertIn("my_rules", result["rule-providers"])
+        self.assertIn("RULE-SET,my_rules,YouTube", result["rules"])
+
+    def test_add_without_tail_fallback_appends_at_end(self):
+        template = {
+            "proxies": [{"name": "直连", "type": "direct"}],
+            "proxy-groups": [
+                {"name": "默认代理", "type": "select", "proxies": ["直连"]}
+            ],
+            "rule-providers": {},
+            "rules": ["DOMAIN,example.com,默认代理"],
+        }
+        result = apply_mihomo_options(
+            template,
+            {"add_rule_providers": [self._addition(target="默认代理")]},
+        )
+        self.assertEqual(
+            result["rules"],
+            ["DOMAIN,example.com,默认代理", "RULE-SET,my_rules,默认代理"],
+        )
+
+    def test_add_inserts_before_geoip_fallback(self):
+        template = {
+            "proxies": [{"name": "直连", "type": "direct"}],
+            "proxy-groups": [
+                {"name": "默认代理", "type": "select", "proxies": ["直连"]}
+            ],
+            "rule-providers": {},
+            "rules": ["GEOIP,CN,直连", "MATCH,默认代理"],
+        }
+        result = apply_mihomo_options(
+            template,
+            {"add_rule_providers": [self._addition(target="默认代理")]},
+        )
+        self.assertEqual(
+            result["rules"],
+            ["RULE-SET,my_rules,默认代理", "GEOIP,CN,直连", "MATCH,默认代理"],
+        )
+
+    def test_no_additions_matches_previous_behavior(self):
+        baseline = apply_mihomo_options(self.template, {})
+        with_empty = apply_mihomo_options(
+            self.template, {"add_rule_providers": []}
+        )
+        self.assertEqual(with_empty, baseline)
+        self.assertEqual(with_empty["rules"], self.template["rules"])
+        self.assertEqual(
+            set(with_empty["rule-providers"]), set(self.template["rule-providers"])
+        )
+
+
 class TemplateYamlTests(unittest.TestCase):
     def test_load_custom_template_yaml(self):
         parsed = load_custom_template_yaml(CUSTOM_YAML)
