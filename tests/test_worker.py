@@ -162,6 +162,67 @@ class WorkerSubscriptionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(len(json.loads(listed.body)), 1)
 
+    async def test_patch_with_null_template_options_clears_saved_options(self):
+        kv = _WorkerKV()
+        entrypoint = _entrypoint()
+        entrypoint.env.SUBSCRIPTIONS = kv
+        entrypoint.env.SUB2SB_API_KEY = "test-secret"
+        headers = {"Authorization": "Bearer test-secret"}
+        profile_content = """proxies:
+  - name: Japan 01
+    type: hysteria2
+    server: japan.example
+    port: 443
+    password: test-password
+"""
+        created = await entrypoint.fetch(
+            _WorkerRequest(
+                "POST",
+                "https://worker.example/api/subscriptions",
+                headers,
+                json.dumps({
+                    "name": "Custom Mihomo",
+                    "contents": [profile_content],
+                    "template": "mihomo",
+                    "template_options": {"groups": [], "rule_providers": [], "dns": {}},
+                }),
+            )
+        )
+        self.assertEqual(created.status, 201)
+        summary = json.loads(created.body)
+        self.assertTrue(summary["has_template_options"])
+        profile_id = summary["id"]
+
+        patched = await entrypoint.fetch(
+            _WorkerRequest(
+                "PATCH",
+                f"https://worker.example/api/subscriptions/{profile_id}",
+                headers,
+                json.dumps({
+                    "name": "Custom Mihomo",
+                    "contents": [profile_content],
+                    "template": "mihomo",
+                    "template_options": None,
+                    "template_json": None,
+                    "template_yaml": None,
+                }),
+            )
+        )
+        self.assertEqual(patched.status, 200)
+        self.assertFalse(json.loads(patched.body)["has_template_options"])
+
+        fetched = await entrypoint.fetch(
+            _WorkerRequest(
+                "GET",
+                f"https://worker.example/api/subscriptions/{profile_id}",
+                headers,
+            )
+        )
+        self.assertEqual(fetched.status, 200)
+        record = json.loads(fetched.body)
+        self.assertNotIn("template_options", record)
+        self.assertEqual(record["template"], "mihomo")
+
     async def test_template_options_endpoint_is_available_without_api_key(self):
         request = types.SimpleNamespace(
             method="GET",

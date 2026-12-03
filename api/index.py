@@ -725,12 +725,12 @@ class handler(BaseHTTPRequestHandler):
                     options = _mihomo_options(template)
                     options["format"] = "mihomo"
                     options["template"] = _resolve_template_name(template_name)
-                    self._send_json(200, options)
+                    self._send_json(200, options, {"Cache-Control": "private, max-age=600"})
                     return
                 options = _template_options(template)
                 options["format"] = "singbox"
                 options["template"] = _resolve_template_name(template_name)
-                self._send_json(200, options)
+                self._send_json(200, options, {"Cache-Control": "private, max-age=600"})
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
             return

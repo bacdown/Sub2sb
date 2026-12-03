@@ -513,11 +513,11 @@ class Default(WorkerEntrypoint):
                     options = get_mihomo_options(template)
                     options["format"] = "mihomo"
                     options["template"] = _resolve_template_name(template_name)
-                    return _json_response(200, options)
+                    return _json_response(200, options, {"Cache-Control": "private, max-age=600"})
                 options = get_template_options(template)
                 options["format"] = "singbox"
                 options["template"] = _resolve_template_name(template_name)
-                return _json_response(200, options)
+                return _json_response(200, options, {"Cache-Control": "private, max-age=600"})
 
             if method == "GET" and path in ("/sub", "/api/sub"):
                 return await self._handle_sub(query)

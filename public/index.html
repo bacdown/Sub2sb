@@ -3924,6 +3924,23 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
     let uploadedContents = [];
     let uploadedContentSnapshot = "";
     let configurationOptions = null;
+    const optionsCache = new Map();
+    // 与后端 mihomo_options.DNS_PRESETS 保持一致（有 Python 测试防漂移），
+    // 供 /api/options 返回前先渲染 mihomo DNS 预置项。
+    const MIHOMO_DNS_PRESETS = {
+      "domestic": [
+        {"name": "阿里云 DNS（DoH）", "server": "https://dns.alidns.com/dns-query"},
+        {"name": "腾讯 DNSPod（DoH）", "server": "https://doh.pub/dns-query"},
+        {"name": "阿里云 DNS（UDP）", "server": "223.5.5.5"},
+        {"name": "腾讯 DNSPod（UDP）", "server": "119.29.29.29"}
+      ],
+      "international": [
+        {"name": "Cloudflare（DoH）", "server": "https://1.1.1.1/dns-query"},
+        {"name": "Google（DoH）", "server": "https://8.8.8.8/dns-query"},
+        {"name": "Cloudflare（UDP）", "server": "1.1.1.1"},
+        {"name": "Google（UDP）", "server": "8.8.8.8"}
+      ]
+    };
     let customDnsServers = [];
     let customGroups = [];
     let customRuleSets = [];
@@ -4751,12 +4768,18 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
       );
     }
 
+    function mihomoDnsPresets() {
+      return configurationOptions?.format === "mihomo"
+        ? configurationOptions.dns.presets
+        : MIHOMO_DNS_PRESETS;
+    }
+
     function renderMihomoSelectedChips() {
       mihomoDnsSelected.replaceChildren();
       const entries = [];
       for (const category of ["domestic", "international"]) {
         for (const server of mihomoSelectedDns(category)) {
-          const preset = configurationOptions.dns.presets[category]
+          const preset = mihomoDnsPresets()[category]
             .find((item) => item.server === server);
           entries.push({ category, server, label: preset?.name || server, custom: false });
         }
@@ -4820,7 +4843,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
           .filter((item) => item.category === category).length;
         let checkedCount = 0;
         list.replaceChildren();
-        for (const preset of configurationOptions.dns.presets[category]) {
+        for (const preset of mihomoDnsPresets()[category]) {
           const label = document.createElement("label");
           label.className = "dns-option";
           const checkbox = document.createElement("input");
@@ -4920,10 +4943,33 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
       };
     }
 
+    const mihomoBuilderHome = mihomoBuilder
+      ? { parent: mihomoBuilder.parentNode, next: mihomoBuilder.nextSibling }
+      : null;
+
+    function syncMihomoBuilder() {
+      if (!mihomoBuilder || !mihomoBuilderHome) return;
+      if (template.value === "mihomo") {
+        // 普通 mihomo 模板：builder 移到高级折叠区提示文案之后直接展示
+        const hint = document.querySelector("#mihomo-advanced-hint");
+        if (hint && mihomoBuilder.previousElementSibling !== hint) {
+          hint.after(mihomoBuilder);
+        }
+        mihomoBuilder.hidden = false;
+        return;
+      }
+      if (mihomoBuilder.parentNode !== mihomoBuilderHome.parent) {
+        mihomoBuilderHome.parent.insertBefore(mihomoBuilder, mihomoBuilderHome.next);
+      }
+      mihomoBuilder.hidden = !(template.value === "compose"
+        && configurationOptions?.format === "mihomo");
+    }
+
     function updateBuilderMode() {
-      const mihomoMode = template.value === "compose"
-        && configurationOptions?.format === "mihomo";
-      if (mihomoBuilder) mihomoBuilder.hidden = !mihomoMode;
+      const mihomoMode = (template.value === "compose"
+        && configurationOptions?.format === "mihomo")
+        || template.value === "mihomo";
+      syncMihomoBuilder();
       if (template.value === "compose") {
         const advancedCard = document.querySelector("#advanced-card");
         if (advancedCard) advancedCard.hidden = mihomoMode;
@@ -4934,11 +4980,22 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
       }
     }
 
-    async function loadConfigurationOptions(resetCustom = false) {
+    async function loadConfigurationOptions(resetCustom = false, templateName = null, forceRefresh = false) {
+      const name = templateName || baseTemplate.value;
+      if (!forceRefresh && optionsCache.has(name)) {
+        applyConfigurationOptions(optionsCache.get(name), resetCustom);
+        return;
+      }
       setComposeStatus("正在读取基础配置选项…");
+      // 首屏即时渲染：预置项不依赖响应，先画出来，响应到达后再覆盖
+      if (MIHOMO_TEMPLATE_VALUES.has(name)) {
+        if (configurationOptions?.format !== "mihomo") renderMihomoDns();
+      } else if (template.value === "compose") {
+        renderDnsSelectors([], false);
+      }
       try {
         const response = await fetch(
-          `/api/options?template=${encodeURIComponent(baseTemplate.value)}`,
+          `/api/options?template=${encodeURIComponent(name)}`,
           { headers: apiHeaders() },
         );
         const result = await response.json();
@@ -4950,6 +5007,16 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
           if (response.status === 401) showAuthToast();
           throw new Error(`${message}${authHint}`);
         }
+        optionsCache.set(name, result);
+        applyConfigurationOptions(result, resetCustom);
+      } catch (error) {
+        configurationOptions = null;
+        setComposeStatus(error.message || "读取失败。", "error");
+        updateBuilderMode();
+      }
+    }
+
+    function applyConfigurationOptions(result, resetCustom = false) {
         configurationOptions = result;
         if (result.format === "mihomo") {
           if (resetCustom) {
@@ -5002,11 +5069,6 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
         renderMatchingRules();
         setComposeStatus(`已读取 ${result.dns_servers.length} 个 DNS、${result.groups.filter((group) => group.application).length} 个应用分流组和 ${result.rule_sets.length} 个规则集。`, "success");
         updateBuilderMode();
-      } catch (error) {
-        configurationOptions = null;
-        setComposeStatus(error.message || "读取失败。", "error");
-        updateBuilderMode();
-      }
     }
 
     function collectTemplateOptions() {
@@ -5099,7 +5161,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
       const advancedCard = document.querySelector("#advanced-card");
       if (advancedCard) advancedCard.hidden = isMihomo;
       const mihomoHint = document.querySelector("#mihomo-advanced-hint");
-      if (mihomoHint) mihomoHint.hidden = !isMihomo;
+      if (mihomoHint) mihomoHint.hidden = !isMihomo || template.value === "mihomo";
       const formatLabel = document.querySelector("#preview-format-label");
       if (formatLabel) formatLabel.textContent = isMihomo ? "YAML PREVIEW" : "JSON PREVIEW";
       for (const summaryId of ["#dns-summary", "#group-summary", "#rules-summary"]) {
@@ -5121,7 +5183,9 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
       templateStatus.textContent = "";
       templateStatus.className = "status";
       if (template.value === "compose") loadConfigurationOptions(true);
+      else if (template.value === "mihomo") loadConfigurationOptions(false, "mihomo");
       syncTemplateFormat();
+      syncMihomoBuilder();
     });
     const templateCards = [...document.querySelectorAll("[data-template-card]")];
     function syncTemplateCards() {
@@ -5222,7 +5286,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
     activateAdvanced("dns");
 
     baseTemplate.addEventListener("change", () => loadConfigurationOptions(true));
-    document.querySelector("#reload-options").addEventListener("click", () => loadConfigurationOptions());
+    document.querySelector("#reload-options").addEventListener("click", () => loadConfigurationOptions(false, null, true));
     const dnsCategoryTabs = [...document.querySelectorAll("[data-dns-category]")];
     const dnsCategoryPanels = [...document.querySelectorAll("[data-dns-panel]")];
     function selectDnsCategory(category) {
@@ -5380,7 +5444,7 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
         setComposeStatus(`每类 DNS 最多 ${MAX_DNS_SERVERS_PER_CATEGORY} 项，请先移除该分类中的一项。`, "error");
         return;
       }
-      const presetMatch = configurationOptions.dns.presets[mihomoAddCategory]
+      const presetMatch = mihomoDnsPresets()[mihomoAddCategory]
         .some((item) => item.server === server);
       if (presetMatch) {
         const checkbox = [...mihomoDnsLists[mihomoAddCategory].querySelectorAll('input[type="checkbox"]')]
@@ -6042,8 +6106,8 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
         }
         if (profile.template_yaml != null || profile.template_json != null || profile.template_options != null) {
           templateSelect.title = profile.template_yaml != null || profile.template_json != null
-            ? "此方案使用上传的自定义模板；编辑其他项目时将保留该模板。"
-            : "此方案包含自定义 DNS / 分流 / 规则选项；编辑其他项目时将保留这些设置。";
+            ? "此方案使用上传的自定义模板；改选普通模板并保存将移除自定义模板。"
+            : "此方案包含自定义 DNS / 分流 / 规则选项；改选普通模板并保存将移除这些自定义设置。";
         }
         sourceType.addEventListener("change", renderSource);
         editor.querySelector("[data-add-url]").addEventListener("click", () => addUrlRow());
@@ -6057,15 +6121,24 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
             : source.value.split(/\r?\n\s*---\s*\r?\n/).map((item) => item.trim()).filter(Boolean);
           keywordValues[keywordMode] = keywordInput.value;
           try {
-            const updated = {              name: editor.querySelector("[data-name]").value.trim(),
+            const chosenTemplate = editor.querySelector("[data-template]").value;
+            const updated = {
+              name: editor.querySelector("[data-name]").value.trim(),
               urls: remote ? sourceItems : null,
               contents: remote ? null : sourceItems,
-              template: ["__compose", "__custom"].includes(editor.querySelector("[data-template]").value)
+              template: ["__compose", "__custom"].includes(chosenTemplate)
                 ? profile.template
-                : editor.querySelector("[data-template]").value,
-              ...(profile.template_json != null ? { template_json: profile.template_json } : {}),
-              ...(profile.template_yaml != null ? { template_yaml: profile.template_yaml } : {}),
-              ...(profile.template_options != null ? { template_options: profile.template_options } : {}),
+                : chosenTemplate,
+              // 三个自定义字段一律显式给出：改选普通模板即传 null 清除已保存的自定义设置
+              template_options: chosenTemplate === "__compose"
+                ? (profile.template_options ?? null)
+                : null,
+              template_json: chosenTemplate === "__custom"
+                ? (profile.template_json ?? null)
+                : null,
+              template_yaml: chosenTemplate === "__custom"
+                ? (profile.template_yaml ?? null)
+                : null,
               node_filter: {
                 include_names: linesFromText(keywordValues.include),
                 exclude_names: linesFromText(keywordValues.exclude),
@@ -6454,6 +6527,12 @@ html.dark .theme-options .secondary[aria-pressed="true"] {
         }
       } else if (template.value === "compose") {
         payload.template = baseTemplate.value;
+        payload.template_options = collectTemplateOptions();
+      } else if (template.value === "mihomo"
+        && configurationOptions?.format === "mihomo"
+        && (configurationOptions.template === "mihomo"
+          || configurationOptions.template === "mihomo.yaml")) {
+        payload.template = "mihomo";
         payload.template_options = collectTemplateOptions();
       } else {
         payload.template = template.value;
