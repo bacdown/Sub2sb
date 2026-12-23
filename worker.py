@@ -61,6 +61,7 @@ from subscription_utils import (  # noqa: E402
 
 # 模板注册表是单一事实源（见 template_registry.py）
 from template_registry import (  # noqa: E402
+    TEMPLATES as _TEMPLATES,
     alias_file_map as _alias_file_map,
     resolve_template_file as _resolve_template_file,
     resolve_template_id as _resolve_template_id,
@@ -430,6 +431,253 @@ def _load_index_html() -> str:
     raise FileNotFoundError("找不到网页文件 index.html")
 
 
+# --- MCP 协议层（只读版）---
+_MCP_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+_MCP_RATE_LIMIT = 60  # 每 api_key 每分钟上限（单 isolate 内存窗口）
+_MCP_RATE_WINDOW_SECONDS = 60
+_mcp_rate_buckets: dict[str, list[float]] = {}
+
+
+def _mcp_rate_limit_ok(api_key: str, now: float | None = None) -> bool:
+    moment = now if now is not None else time.time()
+    bucket_key = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:16]
+    bucket = [
+        stamp
+        for stamp in _mcp_rate_buckets.get(bucket_key, [])
+        if moment - stamp < _MCP_RATE_WINDOW_SECONDS
+    ]
+    if len(bucket) >= _MCP_RATE_LIMIT:
+        _mcp_rate_buckets[bucket_key] = bucket
+        return False
+    bucket.append(moment)
+    _mcp_rate_buckets[bucket_key] = bucket
+    return True
+
+
+def _mask_token(token: str) -> str:
+    text = token.strip()
+    if len(text) <= 6:
+        return "***"
+    return f"{text[:3]}***{text[-2:]}"
+
+
+def _mcp_result(rpc_id, result: dict):
+    return _json_response(
+        200, {"jsonrpc": "2.0", "id": rpc_id, "result": result}
+    )
+
+
+def _mcp_error(rpc_id, code: int, message: str):
+    return _json_response(
+        200,
+        {
+            "jsonrpc": "2.0",
+            "id": rpc_id,
+            "error": {"code": code, "message": message},
+        },
+    )
+
+
+_MCP_TOOLS = [
+    {
+        "name": "list_templates",
+        "description": (
+            "列出 Sub2sb 六件套内置模板（phone/linux/windows/momo/"
+            "mihomo/mihomo-sub）及各自的选项结构。只读。"
+        ),
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "convert_by_scheme",
+        "description": (
+            "按已保存方案的 /s/ 令牌转换订阅，返回 sing-box JSON 或 "
+            "mihomo YAML 配置文本。可选 template 覆盖方案原模板。"
+            "不接受原始订阅 URL（令牌会进对话日志），只接受方案令牌。只读。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "scheme_token": {
+                    "type": "string",
+                    "description": "已保存方案的 /s/ 令牌（8-24 位），不是订阅 URL",
+                },
+                "template": {
+                    "type": "string",
+                    "description": "可选目标模板：phone|linux|windows|momo|mihomo|mihomo-sub",
+                },
+            },
+            "required": ["scheme_token"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "validate_config",
+        "description": (
+            "对一份 sing-box JSON 或 mihomo YAML 配置文本做结构校验，"
+            "返回问题清单（不落盘、不执行）。只读。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "config_text": {"type": "string", "description": "配置全文"},
+                "format": {
+                    "type": "string",
+                    "enum": ["singbox-json", "mihomo-yaml"],
+                    "description": "可选；缺省按内容自动判断",
+                },
+            },
+            "required": ["config_text"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True},
+    },
+]
+
+
+def _mcp_validate_config(arguments: dict) -> dict:
+    text = arguments.get("config_text")
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("config_text 必须是非空配置文本")
+    if len(text.encode("utf-8")) > MAX_BODY_BYTES:
+        raise ValueError("config_text 不能超过 2 MiB")
+    fmt = arguments.get("format")
+    if fmt not in (None, "singbox-json", "mihomo-yaml"):
+        raise ValueError("format 必须是 singbox-json 或 mihomo-yaml")
+    if fmt is None:
+        fmt = "singbox-json" if text.lstrip().startswith("{") else "mihomo-yaml"
+    issues: list[dict] = []
+
+    def issue(level, path, message):
+        issues.append({"level": level, "path": path, "message": message})
+
+    if fmt == "singbox-json":
+        try:
+            config = json.loads(text)
+        except json.JSONDecodeError as exc:
+            issue("error", "$", f"JSON 解析失败：{exc.msg}（第 {exc.lineno} 行）")
+            config = None
+        summary = {}
+        if isinstance(config, dict):
+            outbounds = config.get("outbounds")
+            if not isinstance(outbounds, list) or not outbounds:
+                issue("error", "outbounds", "缺少非空 outbounds 数组")
+                outbounds = []
+            tags: list[str] = []
+            for index, item in enumerate(outbounds):
+                if not isinstance(item, dict):
+                    issue("error", f"outbounds[{index}]", "每一项必须是对象")
+                    continue
+                if not isinstance(item.get("type"), str) or not item["type"]:
+                    issue("error", f"outbounds[{index}].type", "缺少 type")
+                tag = item.get("tag")
+                if not isinstance(tag, str) or not tag:
+                    issue("warning", f"outbounds[{index}].tag", "缺少 tag")
+                elif tag in tags:
+                    issue("error", f"outbounds[{index}].tag", f"tag 重复：{tag}")
+                else:
+                    tags.append(tag)
+            tag_set = set(tags)
+            for index, item in enumerate(outbounds):
+                if not isinstance(item, dict):
+                    continue
+                for member in item.get("outbounds") or []:
+                    if isinstance(member, str) and member not in tag_set:
+                        issue(
+                            "error",
+                            f"outbounds[{index}].outbounds",
+                            f"引用了不存在的 outbound：{member}",
+                        )
+                default = item.get("default")
+                if isinstance(default, str) and default not in tag_set:
+                    issue(
+                        "error",
+                        f"outbounds[{index}].default",
+                        f"default 指向不存在的 outbound：{default}",
+                    )
+            route = config.get("route")
+            if isinstance(route, dict):
+                final = route.get("final")
+                if isinstance(final, str) and final not in tag_set:
+                    issue("error", "route.final", f"final 指向不存在的 outbound：{final}")
+            elif route is not None:
+                issue("error", "route", "route 必须是对象")
+            summary = {"outbounds": len(outbounds), "tags": len(tags)}
+        elif config is not None:
+            issue("error", "$", "sing-box 配置根节点必须是 JSON 对象")
+    else:
+        try:
+            config = yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            issue("error", "$", f"YAML 解析失败：{exc}")
+            config = None
+        summary = {}
+        if isinstance(config, dict):
+            proxies = config.get("proxies")
+            if proxies is not None and not isinstance(proxies, list):
+                issue("error", "proxies", "proxies 必须是数组")
+                proxies = []
+            proxies = proxies or []
+            names: list[str] = []
+            for index, item in enumerate(proxies):
+                if not isinstance(item, dict):
+                    issue("error", f"proxies[{index}]", "每一项必须是对象")
+                    continue
+                name = item.get("name")
+                if not isinstance(name, str) or not name:
+                    issue("error", f"proxies[{index}].name", "缺少 name")
+                elif name in names:
+                    issue("error", f"proxies[{index}].name", f"节点名重复：{name}")
+                else:
+                    names.append(name)
+                if not isinstance(item.get("type"), str) or not item["type"]:
+                    issue("error", f"proxies[{index}].type", "缺少 type")
+            groups = config.get("proxy-groups")
+            if groups is not None and not isinstance(groups, list):
+                issue("error", "proxy-groups", "proxy-groups 必须是数组")
+                groups = []
+            groups = groups or []
+            group_names = [
+                group["name"]
+                for group in groups
+                if isinstance(group, dict) and isinstance(group.get("name"), str)
+            ]
+            known = set(names) | set(group_names) | {"DIRECT", "REJECT", "PASS"}
+            for index, group in enumerate(groups):
+                if not isinstance(group, dict):
+                    issue("error", f"proxy-groups[{index}]", "每一项必须是对象")
+                    continue
+                for member in group.get("proxies") or []:
+                    if isinstance(member, str) and member not in known:
+                        issue(
+                            "error",
+                            f"proxy-groups[{index}].proxies",
+                            f"引用了不存在的节点/组：{member}",
+                        )
+            rules = config.get("rules")
+            if rules is not None and not isinstance(rules, list):
+                issue("error", "rules", "rules 必须是数组")
+            if not proxies and not config.get("proxy-providers"):
+                issue("warning", "proxies", "没有 proxies 也没有 proxy-providers")
+            summary = {
+                "proxies": len(proxies),
+                "proxy_groups": len(groups),
+                "rules": len(rules) if isinstance(rules, list) else 0,
+            }
+        elif config is not None:
+            issue("error", "$", "mihomo 配置根节点必须是 YAML 对象")
+
+    valid = not any(item["level"] == "error" for item in issues)
+    payload = {"valid": valid, "format": fmt, "issues": issues, "summary": summary}
+    return {
+        "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
+        "structuredContent": payload,
+        "isError": False,
+    }
+
+
+
 class Default(WorkerEntrypoint):
     async def fetch(self, request):
         method = (request.method or "GET").upper()
@@ -490,6 +738,9 @@ class Default(WorkerEntrypoint):
             except Exception:
                 logging.exception("Saved subscription conversion failed")
                 return _json_response(500, {"error": "订阅配置转换失败"})
+
+        if path == "/mcp":
+            return await self._handle_mcp(request, method, parsed)
 
         if method == "POST" and path == "/api/session":
             return await self._handle_session_login(request)
@@ -697,34 +948,41 @@ class Default(WorkerEntrypoint):
             self._profile_summary(profile_id, record),
         )
 
-    async def _handle_saved_profile(self, profile_id, origin=""):
+    async def _convert_saved_profile(self, profile_id, origin="", template_override=None):
+        """把已保存方案转换为配置文本，返回 (kind, text, node_count)。
+
+        kind 为 "json"（sing-box）或 "yaml"（mihomo）；provider 形态
+        node_count 为 None。template_override 给定时改用该内置模板，
+        忽略方案的自定义模板与 template_options（MCP 只读转换用）。
+        """
         profile = await self._read_profile(profile_id)
         if profile is None:
-            return _json_response(404, {"error": "订阅配置不存在"})
-        template_id = None
-        template_format = "singbox"
-        has_custom_template = (
-            "template_json" in profile or "template_yaml" in profile
-        )
-        if not has_custom_template:
-            template_id = _resolve_template_id(
-                profile.get("template", DEFAULT_TEMPLATE)
+            raise LookupError("订阅配置不存在")
+        if template_override:
+            template_id = _resolve_template_id(template_override)
+            template_format = _template_format(template_override)
+            has_custom_template = False
+            effective_template = template_override
+        else:
+            template_id = None
+            template_format = "singbox"
+            has_custom_template = (
+                "template_json" in profile or "template_yaml" in profile
             )
-            template_format = _template_format(
-                profile.get("template", DEFAULT_TEMPLATE)
-            )
-        elif "template_yaml" in profile:
-            template_format = "mihomo"
+            effective_template = profile.get("template", DEFAULT_TEMPLATE)
+            if not has_custom_template:
+                template_id = _resolve_template_id(effective_template)
+                template_format = _template_format(effective_template)
+            elif "template_yaml" in profile:
+                template_format = "mihomo"
         if template_id == PROVIDER_TEMPLATE_ID:
             # proxy-providers 形态：provider 地址指向本服务的按来源端点
             # /s/{id}/provider/{n}，源订阅地址只留在方案记录里、不进
             # 客户端配置；端点被拉取时实时回源（见 _handle_provider）
             if "urls" not in profile:
                 raise ValueError("mihomo-sub 模板的订阅配置必须使用订阅链接来源")
-            template = await _load_template(
-                self.env, profile.get("template", DEFAULT_TEMPLATE)
-            )
-            if profile.get("template_options") is not None:
+            template = await _load_template(self.env, effective_template)
+            if not template_override and profile.get("template_options") is not None:
                 template = apply_mihomo_options(
                     template, profile["template_options"]
                 )
@@ -735,34 +993,47 @@ class Default(WorkerEntrypoint):
             config, _provider_count = build_provider_config(
                 template, endpoint_urls
             )
-            return _yaml_response(
-                dump_mihomo_yaml(config), f"mihomo-{profile_id}.yaml"
-            )
+            return "yaml", dump_mihomo_yaml(config), None
         if "urls" in profile:
             contents = [await _fetch_subscription(url) for url in profile["urls"]]
         else:
             contents = profile["contents"]
         template = (
             _load_custom_template(profile["template_json"])
-            if "template_json" in profile
+            if has_custom_template and "template_json" in profile
             else _load_custom_template_yaml(profile["template_yaml"])
-            if "template_yaml" in profile
-            else await _load_template(self.env, profile.get("template", DEFAULT_TEMPLATE))
+            if has_custom_template and "template_yaml" in profile
+            else await _load_template(self.env, effective_template)
         )
-        if not has_custom_template and profile.get("template_options") is not None:
+        if (
+            not template_override
+            and not has_custom_template
+            and profile.get("template_options") is not None
+        ):
             if template_format == "mihomo":
                 template = apply_mihomo_options(
                     template, profile["template_options"]
                 )
             else:
                 template = apply_template_options(template, profile["template_options"])
-        kind, body, _node_count = _convert(
+        kind, body, node_count = _convert(
             contents, template, profile.get("node_filter", {}), template_format
         )
         if kind == "yaml":
-            return _yaml_response(body, f"mihomo-{profile_id}.yaml")
+            return "yaml", body, node_count
+        return "json", json.dumps(body, ensure_ascii=False, indent=2), node_count
+
+    async def _handle_saved_profile(self, profile_id, origin=""):
+        try:
+            kind, text, _node_count = await self._convert_saved_profile(
+                profile_id, origin
+            )
+        except LookupError:
+            return _json_response(404, {"error": "订阅配置不存在"})
+        if kind == "yaml":
+            return _yaml_response(text, f"mihomo-{profile_id}.yaml")
         return Response(
-            json.dumps(body, ensure_ascii=False, indent=2),
+            text,
             status=200,
             headers={
                 "Content-Type": "application/json; charset=utf-8",
@@ -798,6 +1069,179 @@ class Default(WorkerEntrypoint):
         )
         return _yaml_response(text, f"provider-{index}.yaml")
 
+    # --- MCP 只读端点（Streamable HTTP，无状态）---
+    # 设计：~/workspace/proactivity/sub2sb-mcp-design-20261223.md
+    # 只暴露 list_templates / convert_by_scheme / validate_config 三个
+    # 只读工具；鉴权复用管理侧 X-API-Key / Bearer（不认会话 cookie，
+    # agent 客户端没有浏览器会话）；不接受原始订阅 URL 作参数。
+
+    async def _handle_mcp(self, request, method, parsed):
+        if method != "POST":
+            return _json_response(
+                405, {"error": "MCP 端点只接受 POST（无状态 Streamable HTTP）"}
+            )
+        # Origin 校验（MCP 规范防 DNS rebinding）：带 Origin 时必须与
+        # 本站同源；非浏览器 agent 客户端通常不带 Origin，放行。
+        origin_header = request.headers.get("Origin") or request.headers.get("origin")
+        if origin_header:
+            expected_origin = f"{parsed.scheme}://{parsed.netloc}"
+            if str(origin_header).rstrip("/") != expected_origin:
+                return _json_response(403, {"error": "Origin 不允许"})
+        api_key = _api_key_from_env(self.env)
+        if not api_key:
+            return _json_response(503, {"error": "MCP 需要先配置 SUB2SB_API_KEY"})
+        provided = None
+        auth = request.headers.get("Authorization") or request.headers.get("authorization")
+        if auth:
+            parts = str(auth).split()
+            if len(parts) == 2 and parts[0].lower() == "bearer":
+                provided = parts[1]
+        if provided is None:
+            provided = request.headers.get("X-API-Key") or request.headers.get("x-api-key")
+        if not provided or not hmac.compare_digest(str(provided), api_key):
+            return _json_response(401, {"error": "Unauthorized"})
+        if not _mcp_rate_limit_ok(api_key):
+            return _json_response(429, {"error": "MCP 调用过于频繁，请稍后再试"})
+
+        raw = await request.text()
+        if not raw or len(str(raw).encode("utf-8")) > MAX_BODY_BYTES:
+            return _mcp_error(None, -32600, "请求体为空或超过 2 MiB")
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            return _mcp_error(None, -32700, "Parse error")
+        if not isinstance(payload, dict):
+            return _mcp_error(None, -32600, "Invalid Request")
+        rpc_id = payload.get("id")
+        rpc_method = payload.get("method")
+        params = payload.get("params") if isinstance(payload.get("params"), dict) else {}
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+
+        if rpc_method == "initialize":
+            requested = params.get("protocolVersion")
+            version = (
+                requested
+                if requested in _MCP_PROTOCOL_VERSIONS
+                else _MCP_PROTOCOL_VERSIONS[0]
+            )
+            return _mcp_result(
+                rpc_id,
+                {
+                    "protocolVersion": version,
+                    "capabilities": {"tools": {"listChanged": False}},
+                    "serverInfo": {"name": "sub2sb", "version": "1.0.0"},
+                    "instructions": (
+                        "Sub2sb 只读转换工具：列模板、按方案令牌转换、"
+                        "校验配置结构。不接受原始订阅 URL，只接受已保存"
+                        "方案的 /s/ 令牌。"
+                    ),
+                },
+            )
+        if isinstance(rpc_method, str) and rpc_method.startswith("notifications/"):
+            return Response("", status=202, headers=CORS_HEADERS)
+        if rpc_method == "ping":
+            return _mcp_result(rpc_id, {})
+        if rpc_method == "tools/list":
+            return _mcp_result(rpc_id, {"tools": _MCP_TOOLS})
+        if rpc_method == "tools/call":
+            return await self._mcp_tools_call(rpc_id, params, origin)
+        return _mcp_error(rpc_id, -32601, f"Method not found: {rpc_method}")
+
+    async def _mcp_tools_call(self, rpc_id, params, origin):
+        name = params.get("name")
+        arguments = params.get("arguments")
+        if not isinstance(arguments, dict):
+            arguments = {}
+        started = time.time()
+        token_hint = arguments.get("scheme_token")
+        audit = {
+            "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "tool": name,
+            "scheme_token": _mask_token(token_hint) if isinstance(token_hint, str) else None,
+        }
+        try:
+            if name == "list_templates":
+                result = await self._mcp_list_templates()
+            elif name == "convert_by_scheme":
+                result = await self._mcp_convert_by_scheme(arguments, origin)
+            elif name == "validate_config":
+                result = _mcp_validate_config(arguments)
+            else:
+                return _mcp_error(rpc_id, -32602, f"Unknown tool: {name}")
+        except (ValueError, LookupError, SubscriptionFetchError, RuntimeError) as exc:
+            audit.update(
+                ok=False,
+                error=str(exc)[:200],
+                duration_ms=int((time.time() - started) * 1000),
+            )
+            logging.info("mcp_audit %s", json.dumps(audit, ensure_ascii=False))
+            return _mcp_result(
+                rpc_id,
+                {
+                    "content": [{"type": "text", "text": str(exc)}],
+                    "isError": True,
+                },
+            )
+        text = result["content"][0]["text"] if result.get("content") else ""
+        audit.update(
+            ok=True,
+            result_bytes=len(text.encode("utf-8")),
+            duration_ms=int((time.time() - started) * 1000),
+        )
+        logging.info("mcp_audit %s", json.dumps(audit, ensure_ascii=False))
+        return _mcp_result(rpc_id, result)
+
+    async def _mcp_list_templates(self):
+        templates = []
+        for template_id, info in _TEMPLATES.items():
+            template = await _load_template(self.env, template_id)
+            if info["format"] == "mihomo":
+                options = get_mihomo_options(template)
+            else:
+                options = get_template_options(template)
+            templates.append(
+                {
+                    "id": template_id,
+                    "label": info["label"],
+                    "file": info["file"],
+                    "format": info["format"],
+                    "options": options,
+                }
+            )
+        payload = {"templates": templates, "default_template": DEFAULT_TEMPLATE}
+        text = json.dumps(payload, ensure_ascii=False)
+        return {
+            "content": [{"type": "text", "text": text}],
+            "structuredContent": payload,
+            "isError": False,
+        }
+
+    async def _mcp_convert_by_scheme(self, arguments, origin):
+        token = arguments.get("scheme_token")
+        if not isinstance(token, str) or not re.fullmatch(
+            r"[A-Za-z0-9_-]{8,24}", token.strip()
+        ):
+            raise ValueError(
+                "scheme_token 必须是已保存方案的 /s/ 令牌（8-24 位）；"
+                "不接受原始订阅 URL"
+            )
+        template = arguments.get("template")
+        if template is not None and not isinstance(template, str):
+            raise ValueError("template 必须是模板名称")
+        kind, text, node_count = await self._convert_saved_profile(
+            token.strip(), origin, template_override=template
+        )
+        structured = {
+            "format": "mihomo-yaml" if kind == "yaml" else "singbox-json",
+            "node_count": node_count,
+            "bytes": len(text.encode("utf-8")),
+        }
+        return {
+            "content": [{"type": "text", "text": text}],
+            "structuredContent": structured,
+            "isError": False,
+        }
+
     def _handle_info(self):
         return _json_response(
             200,
@@ -818,6 +1262,7 @@ class Default(WorkerEntrypoint):
                     "GET /api/options",
                     "GET /api",
                     "POST /api",
+                    "POST /mcp",
                 ],
                 "templates": sorted(set(TEMPLATE_ALIASES.values())),
                 "template_aliases": _short_aliases(),
