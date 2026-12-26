@@ -1,6 +1,6 @@
-# Sub2sb 内置 mihomo 模板
+# SubSmith 内置 mihomo 模板
 # 蓝本：bacdown/rules 的 mihomo/mihomo-vps.yaml（脱敏公开版，分组与规则顺序沿用蓝本）。
-# 与蓝本的区别：去掉 proxy-providers，节点由 Sub2sb 转换时内联注入到 proxies；
+# 与蓝本的区别：去掉 proxy-providers，节点由 SubSmith 转换时内联注入到 proxies；
 # 策略组改为按名填充——「手动选择」「自动选择」与各地区手动/自动组在转换时
 # 按节点名填入（与 sing-box 侧 merge_nodes_into_template 的语义一致），
 # 功能分组（默认代理、AI、YouTube 等）引用这些组。

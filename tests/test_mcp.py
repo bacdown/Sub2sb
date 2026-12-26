@@ -89,7 +89,7 @@ def _entrypoint(with_key=True):
     entrypoint.env = types.SimpleNamespace(
         ASSETS=_WorkerAssets(),
         SUBSCRIPTIONS=_WorkerKV(),
-        SUB2SB_API_KEY=API_KEY if with_key else None,
+        SUBSMITH_API_KEY=API_KEY if with_key else None,
     )
     return entrypoint
 
@@ -97,7 +97,7 @@ def _entrypoint(with_key=True):
 def _call(entrypoint, payload, headers=None):
     request = _WorkerRequest(
         "POST",
-        "https://sub2sb.example.com/mcp",
+        "https://subsmith.example.com/mcp",
         headers=headers if headers is not None else {"X-API-Key": API_KEY},
         body=json.dumps(payload),
     )
@@ -150,7 +150,7 @@ class McpAuthTests(unittest.TestCase):
     def test_get_is_405(self):
         entrypoint = _entrypoint()
         request = _WorkerRequest(
-            "GET", "https://sub2sb.example.com/mcp", headers={"X-API-Key": API_KEY}
+            "GET", "https://subsmith.example.com/mcp", headers={"X-API-Key": API_KEY}
         )
         response = asyncio.run(entrypoint.fetch(request))
         self.assertEqual(response.status, 405)
@@ -164,7 +164,7 @@ class McpProtocolTests(unittest.TestCase):
         )
         result = json.loads(response.body)["result"]
         self.assertEqual(result["protocolVersion"], "2025-03-26")
-        self.assertEqual(result["serverInfo"]["name"], "sub2sb")
+        self.assertEqual(result["serverInfo"]["name"], "subsmith")
 
     def test_tools_list_has_three_readonly_tools(self):
         response = _call(_entrypoint(), _rpc("tools/list"))

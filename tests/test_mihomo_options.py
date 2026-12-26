@@ -643,7 +643,7 @@ def _entrypoint_with_store():
     entrypoint.env = types.SimpleNamespace(
         ASSETS=_WorkerAssets(),
         SUBSCRIPTIONS=_WorkerKV(),
-        SUB2SB_API_KEY="test-secret",
+        SUBSMITH_API_KEY="test-secret",
     )
     return entrypoint
 

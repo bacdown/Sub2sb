@@ -1,4 +1,4 @@
-# Sub2sb
+# SubSmith
 
 **Language:** [中文](README.md) · [English](README.en.md)
 
@@ -24,7 +24,7 @@ This project is licensed under the [MIT License](LICENSE).
 
 ## Project Wiki
 
-See the [GitHub Wiki](https://github.com/bacdown/Sub2sb/wiki) for additional usage information.
+See the [GitHub Wiki](https://github.com/bacdown/SubSmith/wiki) for additional usage information.
 
 ## Supported scope
 
@@ -61,7 +61,7 @@ Unsupported nodes are skipped. Conversion fails if no usable nodes can be parsed
 
 ## Deploy to Vercel
 
-![Sub2sb web UI](./docs/images/web-ui.png)
+![SubSmith web UI](./docs/images/web-ui.png)
 
 ### Deploy from the Vercel website
 
@@ -85,7 +85,7 @@ vercel --prod
 
 In **Settings → Environment Variables**, add:
 
-- **Key:** `SUB2SB_API_KEY`
+- **Key:** `SUBSMITH_API_KEY`
 - **Value:** a strong random secret, for example `openssl rand -hex 32`
 - **Environment:** Production, Preview and/or Development as required
 
@@ -93,13 +93,13 @@ Redeploy after changing environment variables.
 
 ### Enable subscription management and short links
 
-Vercel functions do not provide persistent local storage for this feature. Short-link management requires Upstash Redis plus `SUB2SB_API_KEY`.
+Vercel functions do not provide persistent local storage for this feature. Short-link management requires Upstash Redis plus `SUBSMITH_API_KEY`.
 
 Configure:
 
 - `UPSTASH_REDIS_REST_URL`
 - `UPSTASH_REDIS_REST_TOKEN`
-- `SUB2SB_API_KEY`
+- `SUBSMITH_API_KEY`
 
 The public `/s/<id>` endpoint does not require an API key.
 
@@ -119,13 +119,13 @@ uv run --python 3.11 pywrangler deploy
 After deployment:
 
 ```text
-https://Sub2sb.<your-subdomain>.workers.dev
+https://SubSmith.<your-subdomain>.workers.dev
 ```
 
 ### Verify the deployment
 
 ```sh
-WORKER_URL='https://Sub2sb.<your-subdomain>.workers.dev'
+WORKER_URL='https://SubSmith.<your-subdomain>.workers.dev'
 curl -fsS "$WORKER_URL/api" | python3 -m json.tool
 ```
 
@@ -142,14 +142,14 @@ python3 -m json.tool sing-box.json > /dev/null
 ### Enable API Key
 
 ```sh
-uv run --python 3.11 pywrangler secret put SUB2SB_API_KEY
+uv run --python 3.11 pywrangler secret put SUBSMITH_API_KEY
 ```
 
-You can also configure the secret in **Workers & Pages → Sub2sb → Settings → Variables and Secrets**.
+You can also configure the secret in **Workers & Pages → SubSmith → Settings → Variables and Secrets**.
 
 ### Enable subscription management and short links
 
-Create a Workers KV namespace and bind it as `SUBSCRIPTIONS` in `wrangler.toml`. Configure `SUB2SB_API_KEY` and redeploy.
+Create a Workers KV namespace and bind it as `SUBSCRIPTIONS` in `wrangler.toml`. Configure `SUBSMITH_API_KEY` and redeploy.
 
 For production and preview environments, use separate KV namespaces when possible.
 
@@ -167,12 +167,12 @@ For production and preview environments, use separate KV namespaces when possibl
 Example:
 
 ```text
-https://Sub2sb.<your-subdomain>.workers.dev/sub?url=<encoded-subscription>&template=phone
+https://SubSmith.<your-subdomain>.workers.dev/sub?url=<encoded-subscription>&template=phone
 ```
 
 ## API Key usage
 
-Vercel, Cloudflare Workers, the local web service, and Docker Compose use `SUB2SB_API_KEY`.
+Vercel, Cloudflare Workers, the local web service, and Docker Compose use `SUBSMITH_API_KEY`.
 
 When the variable is unset or empty, authentication is not required. When configured, protected endpoints require a valid key.
 
@@ -198,10 +198,10 @@ Click **Log in** in the top bar of the home page and enter the configured API ke
 
 ```sh
 BASE_URL='https://<project>.vercel.app'
-export SUB2SB_API_KEY='<your-secret>'
+export SUBSMITH_API_KEY='<your-secret>'
 
-curl -H "Authorization: Bearer $SUB2SB_API_KEY" "$BASE_URL/api"
-curl -H "Authorization: Bearer $SUB2SB_API_KEY" \
+curl -H "Authorization: Bearer $SUBSMITH_API_KEY" "$BASE_URL/api"
+curl -H "Authorization: Bearer $SUBSMITH_API_KEY" \
   "$BASE_URL/api/options?template=config_phone.json"
 ```
 
@@ -239,18 +239,18 @@ Returns the raw configuration (JSON for sing-box templates, YAML for `mihomo`), 
 | `url` | Yes | Original HTTP(S) subscription URL; may appear multiple times |
 | `urls` | No | Multiple URLs, comma-separated |
 | `template` | No | `phone` / `linux` / `windows` / `momo` / `mihomo`; defaults to `phone` (`mihomo-sub` is not supported on this endpoint; save a profile instead) |
-| Authentication | Conditional | When `SUB2SB_API_KEY` is configured, send the key in a header (`?api_key=` has been discontinued); for long-lived client pulls prefer an `/s/<id>` short link |
+| Authentication | Conditional | When `SUBSMITH_API_KEY` is configured, send the key in a header (`?api_key=` has been discontinued); for long-lived client pulls prefer an `/s/<id>` short link |
 
 ### Save subscription bundles and short links
 
 The web UI can save multiple subscription URLs or uploaded files as a reusable bundle. A short link reloads the remote sources on every pull and returns the configuration generated from the profile's template (sing-box JSON or mihomo YAML). The `<id>` in the link is a 24-character random token that acts as the pull credential; if it may have leaked, call `POST /api/subscriptions/<id>/reset-token` to issue a new link — the old one stops working immediately.
 
-Management APIs require `SUB2SB_API_KEY` and persistent storage:
+Management APIs require `SUBSMITH_API_KEY` and persistent storage:
 
 | Runtime | Storage |
 | --- | --- |
 | Local / self-hosted | SQLite |
-| Docker Compose | SQLite named volume `Sub2sb-data` |
+| Docker Compose | SQLite named volume `SubSmith-data` |
 | Vercel | Upstash Redis |
 | Cloudflare Workers | Workers KV binding `SUBSCRIPTIONS` |
 
@@ -378,11 +378,11 @@ The default Docker deployment does not enable API authentication.
 Enable it with:
 
 ```sh
-export SUB2SB_API_KEY="$(openssl rand -hex 32)"
+export SUBSMITH_API_KEY="$(openssl rand -hex 32)"
 docker compose up --build -d
 ```
 
-The Compose deployment stores subscription data in the named volume `Sub2sb-data`.
+The Compose deployment stores subscription data in the named volume `SubSmith-data`.
 
 Without authentication:
 
@@ -392,7 +392,7 @@ docker compose up --build -d
 
 Open `http://localhost:8080`.
 
-You can change the host port with `SUB2SB_PORT`.
+You can change the host port with `SUBSMITH_PORT`.
 
 ## Local web
 
@@ -414,7 +414,7 @@ For LAN access:
 python3 web_server.py --host 0.0.0.0 --port 8080
 ```
 
-Set `SUB2SB_API_KEY` before starting the process if authentication is required.
+Set `SUBSMITH_API_KEY` before starting the process if authentication is required.
 
 ## Notes
 
@@ -426,7 +426,7 @@ Set `SUB2SB_API_KEY` before starting the process if authentication is required.
 
 ### Docker deployment notes
 
-When using Docker Compose, keep the same `SUB2SB_API_KEY` value across container restarts if API authentication is enabled. The SQLite named volume preserves saved subscriptions across container recreation.
+When using Docker Compose, keep the same `SUBSMITH_API_KEY` value across container restarts if API authentication is enabled. The SQLite named volume preserves saved subscriptions across container recreation.
 
 ### Local web deployment notes
 

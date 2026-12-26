@@ -88,7 +88,7 @@ def _fetch_once(url):
     if parsed.port is not None:
         host_header = f"{host_header}:{parsed.port}"
     headers = {
-        "User-Agent": "Sub2sb/1.0",
+        "User-Agent": "SubSmith/1.0",
         "Host": host_header,
         "Accept-Encoding": "identity",
         "Connection": "close",

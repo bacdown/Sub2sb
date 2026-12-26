@@ -76,7 +76,7 @@ MAX_BODY_BYTES = 2 * 1024 * 1024
 MAX_SUBSCRIPTION_BYTES = 2 * 1024 * 1024
 MAX_REDIRECTS = 5
 REDIRECT_STATUSES = {301, 302, 303, 307, 308}
-PROFILE_PREFIX = "Sub2sb:profile:"
+PROFILE_PREFIX = "SubSmith:profile:"
 MAX_PROFILE_COUNT = 1000
 
 CORS_HEADERS = {
@@ -145,7 +145,7 @@ def _yaml_response(body: str, filename: str):
 
 def _api_key_from_env(env) -> str | None:
     try:
-        value = getattr(env, "SUB2SB_API_KEY", None)
+        value = getattr(env, "SUBSMITH_API_KEY", None) or getattr(env, "SUB2SB_API_KEY", None)  # legacy fallback
     except Exception:
         value = None
     if value is None:
@@ -154,20 +154,20 @@ def _api_key_from_env(env) -> str | None:
     return text or None
 
 
-# --- UI 会话 cookie：HMAC 签名，签名材料由 SUB2SB_API_KEY 派生 ---
-SESSION_COOKIE_NAME = "sub2sb_session"
+# --- UI 会话 cookie：HMAC 签名，签名材料由 SUBSMITH_API_KEY 派生 ---
+SESSION_COOKIE_NAME = "subsmith_session"
 SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
 
 
 def _session_signing_key(api_key: str) -> bytes:
-    return hashlib.sha256(f"sub2sb-session:{api_key}".encode("utf-8")).digest()
+    return hashlib.sha256(f"subsmith-session:{api_key}".encode("utf-8")).digest()
 
 
 def _make_session_token(api_key: str, now: float | None = None) -> str:
     expiry = int(now if now is not None else time.time()) + SESSION_TTL_SECONDS
     signature = hmac.new(
         _session_signing_key(api_key),
-        f"sub2sb-session:{expiry}".encode("utf-8"),
+        f"subsmith-session:{expiry}".encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
     return f"{expiry}.{signature}"
@@ -185,7 +185,7 @@ def _verify_session_token(token: str, api_key: str, now: float | None = None) ->
         return False
     expected = hmac.new(
         _session_signing_key(api_key),
-        f"sub2sb-session:{expiry}".encode("utf-8"),
+        f"subsmith-session:{expiry}".encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
     return hmac.compare_digest(signature, expected)
@@ -249,7 +249,7 @@ async def _fetch_subscription(url: str) -> str:
         try:
             response = await fetch(
                 current_url,
-                headers={"User-Agent": "Sub2sb/1.0"},
+                headers={"User-Agent": "SubSmith/1.0"},
                 redirect="manual",
             )
         except OSError as exc:
@@ -482,7 +482,7 @@ _MCP_TOOLS = [
     {
         "name": "list_templates",
         "description": (
-            "列出 Sub2sb 六件套内置模板（phone/linux/windows/momo/"
+            "列出 SubSmith 六件套内置模板（phone/linux/windows/momo/"
             "mihomo/mihomo-sub）及各自的选项结构。只读。"
         ),
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
@@ -505,6 +505,13 @@ _MCP_TOOLS = [
                 "template": {
                     "type": "string",
                     "description": "可选目标模板：phone|linux|windows|momo|mihomo|mihomo-sub",
+                },
+                "report_only": {
+                    "type": "boolean",
+                    "description": (
+                        "true 时只返回脱敏报告（节点数/类型分布/标签清单），"
+                        "不返回配置全文，节点凭据不进 agent 上下文。默认 false"
+                    ),
                 },
             },
             "required": ["scheme_token"],
@@ -754,7 +761,7 @@ class Default(WorkerEntrypoint):
         try:
             if path == "/api/subscriptions" or path.startswith("/api/subscriptions/"):
                 if not _api_key_from_env(self.env):
-                    return _json_response(503, {"error": "订阅管理需要先配置 SUB2SB_API_KEY"})
+                    return _json_response(503, {"error": "订阅管理需要先配置 SUBSMITH_API_KEY"})
                 return await self._handle_profiles(request, method, path)
 
             if method == "GET" and path == "/api/options":
@@ -794,7 +801,7 @@ class Default(WorkerEntrypoint):
         """UI 用 API Key 换取签名会话 cookie，之后管理调用凭 cookie。"""
         expected = _api_key_from_env(self.env)
         if not expected:
-            return _json_response(503, {"error": "未配置 SUB2SB_API_KEY，无需登录"})
+            return _json_response(503, {"error": "未配置 SUBSMITH_API_KEY，无需登录"})
         provided = None
         auth = request.headers.get("Authorization") or request.headers.get("authorization")
         if auth:
@@ -1070,7 +1077,7 @@ class Default(WorkerEntrypoint):
         return _yaml_response(text, f"provider-{index}.yaml")
 
     # --- MCP 只读端点（Streamable HTTP，无状态）---
-    # 设计：~/workspace/proactivity/sub2sb-mcp-design-20261223.md
+    # 设计：~/workspace/proactivity/subsmith-mcp-design-20261223.md
     # 只暴露 list_templates / convert_by_scheme / validate_config 三个
     # 只读工具；鉴权复用管理侧 X-API-Key / Bearer（不认会话 cookie，
     # agent 客户端没有浏览器会话）；不接受原始订阅 URL 作参数。
@@ -1089,7 +1096,7 @@ class Default(WorkerEntrypoint):
                 return _json_response(403, {"error": "Origin 不允许"})
         api_key = _api_key_from_env(self.env)
         if not api_key:
-            return _json_response(503, {"error": "MCP 需要先配置 SUB2SB_API_KEY"})
+            return _json_response(503, {"error": "MCP 需要先配置 SUBSMITH_API_KEY"})
         provided = None
         auth = request.headers.get("Authorization") or request.headers.get("authorization")
         if auth:
@@ -1129,9 +1136,9 @@ class Default(WorkerEntrypoint):
                 {
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": False}},
-                    "serverInfo": {"name": "sub2sb", "version": "1.0.0"},
+                    "serverInfo": {"name": "subsmith", "version": "1.0.0"},
                     "instructions": (
-                        "Sub2sb 只读转换工具：列模板、按方案令牌转换、"
+                        "SubSmith 只读转换工具：列模板、按方案令牌转换、"
                         "校验配置结构。不接受原始订阅 URL，只接受已保存"
                         "方案的 /s/ 令牌。"
                     ),
@@ -1175,10 +1182,20 @@ class Default(WorkerEntrypoint):
                 duration_ms=int((time.time() - started) * 1000),
             )
             logging.info("mcp_audit %s", json.dumps(audit, ensure_ascii=False))
+            code = (
+                "invalid_argument" if isinstance(exc, ValueError)
+                else "not_found" if isinstance(exc, LookupError)
+                else "fetch_failed" if isinstance(exc, SubscriptionFetchError)
+                else "internal"
+            )
+            payload = {"error": {"code": code, "message": str(exc)}}
             return _mcp_result(
                 rpc_id,
                 {
-                    "content": [{"type": "text", "text": str(exc)}],
+                    "content": [
+                        {"type": "text", "text": json.dumps(payload, ensure_ascii=False)}
+                    ],
+                    "structuredContent": payload,
                     "isError": True,
                 },
             )
@@ -1236,6 +1253,38 @@ class Default(WorkerEntrypoint):
             "node_count": node_count,
             "bytes": len(text.encode("utf-8")),
         }
+        if arguments.get("report_only"):
+            # Redacted report: node tags/types only, no credentials,
+            # no config text into the agent context.
+            tags, types = [], {}
+            try:
+                if kind == "yaml":
+                    proxies = (yaml.safe_load(text) or {}).get("proxies") or []
+                    items = [
+                        (p.get("name"), p.get("type"))
+                        for p in proxies if isinstance(p, dict)
+                    ]
+                else:
+                    outbounds = (json.loads(text) or {}).get("outbounds") or []
+                    items = [
+                        (o.get("tag"), o.get("type"))
+                        for o in outbounds if isinstance(o, dict)
+                    ]
+                for tag, typ in items:
+                    if isinstance(tag, str):
+                        tags.append(tag)
+                    if isinstance(typ, str):
+                        types[typ] = types.get(typ, 0) + 1
+            except Exception:
+                pass
+            structured.update({"report_only": True, "tags": tags, "types": types})
+            return {
+                "content": [
+                    {"type": "text", "text": json.dumps(structured, ensure_ascii=False)}
+                ],
+                "structuredContent": structured,
+                "isError": False,
+            }
         return {
             "content": [{"type": "text", "text": text}],
             "structuredContent": structured,
@@ -1246,7 +1295,7 @@ class Default(WorkerEntrypoint):
         return _json_response(
             200,
             {
-                "name": "Sub2sb",
+                "name": "SubSmith",
                 "platform": "cloudflare-workers",
                 "methods": [
                     "GET /",

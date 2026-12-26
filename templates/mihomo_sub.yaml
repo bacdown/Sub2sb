@@ -1,4 +1,4 @@
-# Sub2sb 内置 mihomo 多订阅模板（proxy-providers 形态）
+# SubSmith 内置 mihomo 多订阅模板（proxy-providers 形态）
 # 蓝本：bacdown/rules 的 mihomo/mihomo-vps.yaml（脱敏公开版，分组与规则顺序沿用蓝本）。
 # 与内联版 mihomo.yaml 的区别：本模板保留 proxy-providers 模型——转换时把用户给的
 # 每条订阅 URL 写成一个 provider（sub1、sub2……，沿用蓝本的 health-check 与

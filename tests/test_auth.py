@@ -109,7 +109,7 @@ def _entrypoint():
     entrypoint.env = types.SimpleNamespace(
         ASSETS=_WorkerAssets(),
         SUBSCRIPTIONS=_WorkerKV(),
-        SUB2SB_API_KEY=SECRET,
+        SUBSMITH_API_KEY=SECRET,
     )
     return entrypoint
 
@@ -188,7 +188,7 @@ class WorkerAuthTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(login.status, 200)
         cookie_header = login.headers["Set-Cookie"]
-        self.assertIn("sub2sb_session=", cookie_header)
+        self.assertIn("subsmith_session=", cookie_header)
         self.assertIn("HttpOnly", cookie_header)
         self.assertIn("Secure", cookie_header)
         self.assertIn("SameSite=Lax", cookie_header)
@@ -199,7 +199,7 @@ class WorkerAuthTests(unittest.IsolatedAsyncioTestCase):
             _WorkerRequest(
                 "POST",
                 "https://worker.example/api",
-                {"Cookie": f"sub2sb_session={token}"},
+                {"Cookie": f"subsmith_session={token}"},
                 CONVERT_BODY,
             )
         )
@@ -210,7 +210,7 @@ class WorkerAuthTests(unittest.IsolatedAsyncioTestCase):
             _WorkerRequest(
                 "POST",
                 "https://worker.example/api",
-                {"Cookie": f"sub2sb_session={tampered}"},
+                {"Cookie": f"subsmith_session={tampered}"},
                 CONVERT_BODY,
             )
         )
@@ -223,7 +223,7 @@ class WorkerAuthTests(unittest.IsolatedAsyncioTestCase):
             _WorkerRequest(
                 "POST",
                 "https://worker.example/api",
-                {"Cookie": f"sub2sb_session={expired}"},
+                {"Cookie": f"subsmith_session={expired}"},
                 CONVERT_BODY,
             )
         )
@@ -424,7 +424,7 @@ class ApiAuthTests(unittest.TestCase):
             )
             self.assertEqual(status, 200)
             set_cookie = headers.get("Set-Cookie")
-            self.assertIn("sub2sb_session=", set_cookie)
+            self.assertIn("subsmith_session=", set_cookie)
             self.assertIn("HttpOnly", set_cookie)
             self.assertIn("SameSite=Lax", set_cookie)
             cookie_pair = set_cookie.split(";", 1)[0]
@@ -448,7 +448,7 @@ class ApiAuthTests(unittest.TestCase):
 
     def test_profile_token_length_and_reset_over_http(self):
         with tempfile.TemporaryDirectory() as directory:
-            env = {"SUB2SB_DB_PATH": os.path.join(directory, "profiles.sqlite3")}
+            env = {"SUBSMITH_DB_PATH": os.path.join(directory, "profiles.sqlite3")}
             with patch("api.index.API_KEY", SECRET), patch.dict(os.environ, env):
                 status, _, body = self._request(
                     "/api/subscriptions",

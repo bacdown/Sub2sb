@@ -1,15 +1,15 @@
 services:
-  Sub2sb:
+  SubSmith:
     build: .
-    container_name: Sub2sb
+    container_name: SubSmith
     ports:
-      - "${SUB2SB_PORT:-8080}:8080"
+      - "${SUBSMITH_PORT:-8080}:8080"
     environment:
-      SUB2SB_API_KEY: "${SUB2SB_API_KEY:-}"
-      SUB2SB_DB_PATH: /data/subscriptions.sqlite3
+      SUBSMITH_API_KEY: "${SUBSMITH_API_KEY:-}"
+      SUBSMITH_DB_PATH: /data/subscriptions.sqlite3
     volumes:
-      - Sub2sb-data:/data
+      - SubSmith-data:/data
     restart: unless-stopped
 
 volumes:
-  Sub2sb-data:
+  SubSmith-data:

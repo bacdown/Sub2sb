@@ -82,22 +82,22 @@ TEMPLATE_ALIASES = _alias_file_map()
 
 # When set, the Vercel serverless function requires requests to present this
 # key. Leave unset to keep the API public (backwards compatible behaviour).
-API_KEY = os.environ.get("SUB2SB_API_KEY")
+API_KEY = os.environ.get("SUBSMITH_API_KEY") or os.environ.get("SUB2SB_API_KEY")  # legacy name fallback
 
-# --- UI 会话 cookie：HMAC 签名，签名材料由 SUB2SB_API_KEY 派生 ---
-SESSION_COOKIE_NAME = "sub2sb_session"
+# --- UI 会话 cookie：HMAC 签名，签名材料由 SUBSMITH_API_KEY 派生 ---
+SESSION_COOKIE_NAME = "subsmith_session"
 SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
 
 
 def _session_signing_key():
-    return hashlib.sha256(f"sub2sb-session:{API_KEY}".encode("utf-8")).digest()
+    return hashlib.sha256(f"subsmith-session:{API_KEY}".encode("utf-8")).digest()
 
 
 def make_session_token(now=None):
     expiry = int(now if now is not None else time.time()) + SESSION_TTL_SECONDS
     signature = hmac.new(
         _session_signing_key(),
-        f"sub2sb-session:{expiry}".encode("utf-8"),
+        f"subsmith-session:{expiry}".encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
     return f"{expiry}.{signature}"
@@ -115,7 +115,7 @@ def verify_session_token(token, now=None):
         return False
     expected = hmac.new(
         _session_signing_key(),
-        f"sub2sb-session:{expiry}".encode("utf-8"),
+        f"subsmith-session:{expiry}".encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
     return hmac.compare_digest(signature, expected)
@@ -392,7 +392,7 @@ class handler(BaseHTTPRequestHandler):
     def _handle_session_login(self):
         """UI 用 API Key 换取签名会话 cookie，之后管理调用凭 cookie。"""
         if not API_KEY:
-            self._send_json(503, {"error": "未配置 SUB2SB_API_KEY，无需登录"})
+            self._send_json(503, {"error": "未配置 SUBSMITH_API_KEY，无需登录"})
             return
         provided = None
         auth_hdr = self.headers.get("Authorization")
@@ -527,7 +527,7 @@ class handler(BaseHTTPRequestHandler):
     def _management_enabled(self):
         if API_KEY:
             return True
-        self._send_json(503, {"error": "订阅管理需要先配置 SUB2SB_API_KEY"})
+        self._send_json(503, {"error": "订阅管理需要先配置 SUBSMITH_API_KEY"})
         return False
 
     def _profile_summary(self, profile):
@@ -777,7 +777,7 @@ class handler(BaseHTTPRequestHandler):
         self._send_json(
             200,
             {
-                "name": "Sub2sb",
+                "name": "SubSmith",
                 "methods": [
                     "GET /sub",
                     "GET /s/{id}",

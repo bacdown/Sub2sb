@@ -109,7 +109,7 @@ class WorkerSubscriptionTests(unittest.IsolatedAsyncioTestCase):
         kv = _WorkerKV()
         entrypoint = _entrypoint()
         entrypoint.env.SUBSCRIPTIONS = kv
-        entrypoint.env.SUB2SB_API_KEY = "test-secret"
+        entrypoint.env.SUBSMITH_API_KEY = "test-secret"
         profile_content = """proxies:
   - name: Japan 01
     type: hysteria2
@@ -166,7 +166,7 @@ class WorkerSubscriptionTests(unittest.IsolatedAsyncioTestCase):
         kv = _WorkerKV()
         entrypoint = _entrypoint()
         entrypoint.env.SUBSCRIPTIONS = kv
-        entrypoint.env.SUB2SB_API_KEY = "test-secret"
+        entrypoint.env.SUBSMITH_API_KEY = "test-secret"
         headers = {"Authorization": "Bearer test-secret"}
         profile_content = """proxies:
   - name: Japan 01
@@ -247,7 +247,7 @@ class WorkerSubscriptionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(response.status, 200)
         self.assertIn("text/html", response.headers["Content-Type"])
-        self.assertIn("Sub2sb", response.body)
+        self.assertIn("SubSmith", response.body)
 
     async def test_fetch_subscription_passes_fetch_options_as_keywords(self):
         call = {}
@@ -267,7 +267,7 @@ class WorkerSubscriptionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             call["options"],
             {
-                "headers": {"User-Agent": "Sub2sb/1.0"},
+                "headers": {"User-Agent": "SubSmith/1.0"},
                 "redirect": "manual",
             },
         )
